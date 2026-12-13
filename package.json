@@ -2,6 +2,18 @@
   "name": "vite-plugin-google-fonts",
   "version": "0.5.1",
   "description": "Self-host Google Fonts in Vite with local CSS, cached font assets, CSS variables, and Tailwind theme mappings.",
+  "keywords": [
+    "vite",
+    "vite-plugin",
+    "google-fonts",
+    "fonts",
+    "self-host",
+    "font-face",
+    "tailwindcss",
+    "tailwind",
+    "typography",
+    "css"
+  ],
   "type": "module",
   "types": "./dist/index.d.mts",
   "exports": {
@@ -24,7 +36,7 @@
     "generate:catalog": "node scripts/generate-font-catalog.mjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "repository": {
     "type": "git",
@@ -37,14 +49,17 @@
   },
   "license": "MIT",
   "peerDependencies": {
-    "vite": ">=4.0.0"
+    "vite": "^7.0.0 || ^8.0.0"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
-    "oxlint": "^1.79.0",
-    "tsdown": "^0.22.14",
+    "@types/node": "^20.19.43",
+    "oxlint": "^1.97.0",
+    "tsdown": "^0.23.10",
     "typescript": "^7.0.2",
-    "vite": "^8.2.2",
-    "vitest": "^4.1.11"
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "bugs": {
+    "url": "https://github.com/thisismert/vite-plugin-google-fonts/issues"
   }
 }
