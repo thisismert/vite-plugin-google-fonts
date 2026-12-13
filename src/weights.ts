@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { GENERATED_HEADER } from './paths.js'
 
 const SCAN_EXTENSIONS = new Set([
     '.css',
@@ -264,6 +265,11 @@ export function detectUsedStaticWeights(
         try {
             content = fs.readFileSync(file, 'utf-8')
         } catch {
+            continue
+        }
+
+        // A stylesheet the plugin wrote, possibly left behind by an earlier `output`, lists every downloaded weight.
+        if (content.startsWith(GENERATED_HEADER)) {
             continue
         }
 
