@@ -75,6 +75,13 @@ function toArrayLiteral(values) {
     return `[${values.map((value) => JSON.stringify(value)).join(', ')}]`
 }
 
+function toAxesLiteral(axes) {
+    const entries = Object.entries(axes).map(
+        ([tag, [min, max]]) => `${/^[a-z]/i.test(tag) && /^\w+$/.test(tag) ? tag : JSON.stringify(tag)}: [${min}, ${max}]`,
+    )
+    return `{ ${entries.join(', ')} }`
+}
+
 async function fetchJson(url) {
     const response = await fetch(url)
     if (!response.ok) {
@@ -90,8 +97,16 @@ async function main() {
         fetchJson(VARIABLE_FONTS_URL),
     ])
 
-    const variableFamilies = new Set(
-        Object.values(variableCatalog).map((entry) => entry.family),
+    // Axis ranges of variable families, without ital, which the plugin handles through styles.
+    const variableAxes = new Map(
+        Object.values(variableCatalog).map((entry) => [
+            entry.family,
+            Object.fromEntries(
+                Object.entries(entry.axes)
+                    .filter(([tag]) => tag !== 'ital')
+                    .map(([tag, range]) => [tag, [Number(range.min), Number(range.max)]]),
+            ),
+        ]),
     )
 
     const families = Object.values(staticCatalog)
@@ -101,7 +116,8 @@ async function main() {
             styles: [...new Set(entry.styles)],
             subsets: [...new Set(entry.subsets)],
             category: entry.category,
-            variable: variableFamilies.has(entry.family),
+            variable: variableAxes.has(entry.family),
+            axes: variableAxes.get(entry.family),
         }))
         .sort(compareFamilies)
 
@@ -117,12 +133,13 @@ async function main() {
         '    subsets: readonly string[]',
         '    category: string',
         '    variable: boolean',
+        '    axes?: Readonly<Record<string, readonly [number, number]>>',
         '}',
         '',
         'export const googleFontCatalog = {',
         ...families.map(
             (entry) =>
-                `    ${toKey(entry.family)}: { family: ${JSON.stringify(entry.family)}, weights: ${toArrayLiteral(entry.weights)}, styles: ${toArrayLiteral(entry.styles)}, subsets: ${toArrayLiteral(entry.subsets)}, category: ${JSON.stringify(entry.category)}, variable: ${String(entry.variable)} },`,
+                `    ${toKey(entry.family)}: { family: ${JSON.stringify(entry.family)}, weights: ${toArrayLiteral(entry.weights)}, styles: ${toArrayLiteral(entry.styles)}, subsets: ${toArrayLiteral(entry.subsets)}, category: ${JSON.stringify(entry.category)}, variable: ${String(entry.variable)}${entry.axes ? `, axes: ${toAxesLiteral(entry.axes)}` : ''} },`,
         ),
         '} as const satisfies Record<string, GoogleFontCatalogEntry>',
         '',

@@ -66,6 +66,7 @@ interface RuntimeFontFamilyOptions {
     variable?: string
     weights?: readonly number[] | 'variable'
     includeWeights?: readonly number[]
+    axes?: readonly string[]
     styles?: readonly string[]
     subsets?: readonly string[]
     display?: string
@@ -81,6 +82,7 @@ interface FontMetadata {
     subsets: readonly string[]
     category: string
     variable: boolean
+    axes?: Readonly<Record<string, readonly [number, number]>>
 }
 
 interface ResolvedFamily {
@@ -89,6 +91,7 @@ interface ResolvedFamily {
     slug: string
     weights: readonly string[]
     weightRange?: string
+    axisRanges?: Readonly<Record<string, string>>
     styles: readonly string[]
     subsets: readonly string[]
     display: string
@@ -240,6 +243,30 @@ function validateFamilyOptions(
         }
     }
 
+    if (config.axes !== undefined) {
+        const available = Object.keys(metadata.axes ?? {}).filter((tag) => tag !== 'wght')
+        if (available.length === 0) {
+            throw new Error(
+                `Font family "${family}" has no variable axes besides weight.`,
+            )
+        }
+
+        assertArrayOption(family, 'axes', config.axes)
+        for (const tag of config.axes) {
+            if (typeof tag !== 'string' || !available.includes(tag)) {
+                throw new Error(
+                    `Font family "${family}" does not have the variable axis "${String(tag)}". Available axes: ${formatAllowedValues(available)}.`,
+                )
+            }
+        }
+
+        if (!optimizeWeights && config.weights !== undefined && config.weights !== 'variable') {
+            throw new Error(
+                `Font family "${family}" can only use "axes" with the variable font; remove "weights" or set it to 'variable'.`,
+            )
+        }
+    }
+
     if (config.includeWeights !== undefined) {
         if (!optimizeWeights) {
             throw new Error(
@@ -345,8 +372,26 @@ function defaultSubset(family: GoogleFontFamily): string {
 }
 
 function variableWeightRange(family: GoogleFontFamily): string {
-    const weights = (googleFontCatalog[family] as FontMetadata).weights
-    return `${Math.min(...weights)}..${Math.max(...weights)}`
+    const metadata = googleFontCatalog[family] as FontMetadata
+    const axis = metadata.axes?.wght
+    if (axis) {
+        return `${axis[0]}..${axis[1]}`
+    }
+    return `${Math.min(...metadata.weights)}..${Math.max(...metadata.weights)}`
+}
+
+function axisRanges(
+    family: GoogleFontFamily,
+    tags: readonly string[] | undefined,
+): Record<string, string> | undefined {
+    const axes = (googleFontCatalog[family] as FontMetadata).axes
+    if (!tags?.length || !axes) {
+        return undefined
+    }
+
+    return Object.fromEntries(
+        [...new Set(tags)].sort().map((tag) => [tag, `${axes[tag][0]}..${axes[tag][1]}`]),
+    )
 }
 
 function toSlug(family: string): string {
@@ -412,6 +457,9 @@ function resolveFamily(
         weights,
         weightRange: weights.includes('variable')
             ? variableWeightRange(family)
+            : undefined,
+        axisRanges: weights.includes('variable')
+            ? axisRanges(family, config.axes)
             : undefined,
         styles,
         subsets,
@@ -620,6 +668,7 @@ async function downloadFamily(
             styles: resolved.styles,
             display: resolved.display,
             weightRange: resolved.weightRange,
+            axisRanges: resolved.axisRanges,
         })
         cssContent = await limit(() => fetchGoogleFontCSS(url))
     } catch (error) {
@@ -726,6 +775,7 @@ export async function processAllFonts(
                     family: resolved.familyName,
                     weights: resolved.weights,
                     weightRange: resolved.weightRange,
+                    axisRanges: resolved.axisRanges,
                     styles: resolved.styles,
                     subsets: resolved.subsets,
                     display: resolved.display,

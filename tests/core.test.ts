@@ -73,6 +73,9 @@ describe('validateGoogleFontsOptions', () => {
         ['non-boolean preload', { fonts: { Inter: { preload: 1 } } }, '"preload" to be a boolean'],
         ['includeWeights without optimization', { optimizeWeights: false, fonts: { Agdasima: { includeWeights: [700] } } }, 'cannot specify "includeWeights"'],
         ['unsupported includeWeights', { fonts: { Agdasima: { includeWeights: [500] } } }, 'does not support weight'],
+        ['axes on a static family', { fonts: { Agdasima: { axes: ['wdth'] } } }, 'no variable axes besides weight'],
+        ['unknown axes', { fonts: { Roboto_Flex: { axes: ['FAKE'] } } }, 'does not have the variable axis "FAKE"'],
+        ['axes with static weights', { optimizeWeights: false, fonts: { Roboto_Flex: { weights: [400], axes: ['wdth'] } } }, 'only use "axes" with the variable font'],
         ['weights with optimization', { fonts: { Agdasima: { weights: [400] } } }, 'cannot specify "weights"'],
     ] as const)('rejects %s', (_case, options, message) => {
         expect(() =>
@@ -559,5 +562,39 @@ describe('offline fallback', () => {
             'Failed to fetch CSS for Inter: offline',
         )
         expect(log).toHaveBeenCalledWith('Failed to fetch CSS for Inter: offline')
+    })
+})
+
+describe('variable axes', () => {
+    it('requests the chosen axes over their full ranges', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
+            '/* latin */\n@font-face { src: url(https://example.com/flex.woff2); }',
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockResolvedValue(Buffer.from('font'))
+
+        expect(() =>
+            validateGoogleFontsOptions({ fonts: { Roboto_Flex: { axes: ['wdth', 'opsz', 'GRAD'] } } }),
+        ).not.toThrow()
+        await processAllFonts({ fonts: { Roboto_Flex: { axes: ['wdth', 'opsz', 'GRAD'] } } }, root, vi.fn())
+
+        expect(fetchApi.fetchGoogleFontCSS).toHaveBeenCalledWith(
+            expect.stringContaining(
+                `family=${encodeURIComponent('Roboto Flex:opsz,wdth,wght,GRAD@8..144,25..151,100..1000,-200..150').replaceAll('%20', '+')}`,
+            ),
+        )
+    })
+
+    it('types axes per family', () => {
+        // Only checked by the type checker.
+        const check = () => {
+            validateGoogleFontsOptions({ fonts: { Roboto_Flex: { axes: ['wdth', 'XTRA'] } } })
+            // @ts-expect-error Roboto Flex has no "FAKE" axis.
+            validateGoogleFontsOptions({ fonts: { Roboto_Flex: { axes: ['FAKE'] } } })
+            // @ts-expect-error weight is always included.
+            validateGoogleFontsOptions({ fonts: { Roboto_Flex: { axes: ['wght'] } } })
+            // @ts-expect-error static families have no axes.
+            validateGoogleFontsOptions({ fonts: { Agdasima: { axes: ['wdth'] } } })
+        }
+        expect(check).toBeTypeOf('function')
     })
 })

@@ -12,6 +12,12 @@ export type GoogleFontCategory<TFamily extends GoogleFontFamily> =
 export type GoogleFontSupportsVariable<TFamily extends GoogleFontFamily> =
     (typeof googleFontCatalog)[TFamily]['variable']
 
+/** Variable axes a family has besides weight, such as `'wdth'` or `'opsz'`. */
+export type GoogleFontAxis<TFamily extends GoogleFontFamily> =
+    (typeof googleFontCatalog)[TFamily] extends { axes: infer TAxes }
+        ? Exclude<keyof TAxes, 'wght'> & string
+        : never
+
 export const googleFontFamilies = Object.freeze(
     Object.keys(googleFontCatalog),
 ) as readonly GoogleFontFamily[]
@@ -79,6 +85,14 @@ export type FontFamilyOptions<
      * @default false
      */
     preload?: boolean
+
+    /**
+     * Variable axes to include besides weight, each over its full range, such as
+     * `['wdth']` for `font-stretch` or `['opsz']` for optical sizes. Each axis makes
+     * the font files larger. Only for variable families.
+     * @example ['wdth', 'opsz']
+     */
+    axes?: readonly GoogleFontAxis<TFamily>[]
 } &
     ([TOptimize] extends [false]
         ? {

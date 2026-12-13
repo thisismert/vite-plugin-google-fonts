@@ -52,6 +52,18 @@ interface GoogleFontsBuildUrlOptions {
     styles: readonly string[]
     display: string
     weightRange?: string
+    /** Other variable axes to request, such as `{ wdth: '75..100' }`. */
+    axisRanges?: Readonly<Record<string, string>>
+}
+
+/** Google Fonts wants axis tags sorted alphabetically, lowercase (registered) axes before uppercase (custom) ones. */
+function compareAxisTags(a: string, b: string): number {
+    const aCustom = /^[A-Z]/.test(a)
+    const bCustom = /^[A-Z]/.test(b)
+    if (aCustom !== bCustom) {
+        return aCustom ? 1 : -1
+    }
+    return a < b ? -1 : a > b ? 1 : 0
 }
 
 /** Build a Google Fonts CSS2 API URL from validated catalog options. */
@@ -73,24 +85,21 @@ export function buildGoogleFontsUrl(
             throw new Error(`Variable font range is missing for ${normalizedFamily}`)
         }
 
-        const weightRange = options.weightRange
-
-        if (hasNormal && hasItalic) {
-            return createGoogleFontsUrl(
-                `${normalizedFamily}:ital,wght@0,${weightRange};1,${weightRange}`,
-                options.display,
-            )
+        const ranges: Record<string, string> = {
+            ...options.axisRanges,
+            wght: options.weightRange,
         }
-
-        if (hasItalic) {
-            return createGoogleFontsUrl(
-                `${normalizedFamily}:ital,wght@1,${weightRange}`,
-                options.display,
-            )
-        }
+        // The ital axis is only needed when italics are requested; one tuple per style.
+        const tags = [...Object.keys(ranges), ...(hasItalic ? ['ital'] : [])].sort(compareAxisTags)
+        const italValues = hasItalic
+            ? [...(hasNormal ? ['0'] : []), '1']
+            : ['0']
+        const tuples = italValues.map((ital) =>
+            tags.map((tag) => (tag === 'ital' ? ital : ranges[tag])).join(','),
+        )
 
         return createGoogleFontsUrl(
-            `${normalizedFamily}:wght@${weightRange}`,
+            `${normalizedFamily}:${tags.join(',')}@${tuples.join(';')}`,
             options.display,
         )
     }

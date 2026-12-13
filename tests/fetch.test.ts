@@ -54,6 +54,22 @@ describe('buildGoogleFontsUrl', () => {
         )
     })
 
+    it('adds other axes in the order Google Fonts expects', () => {
+        const url = new URL(
+            buildGoogleFontsUrl('Roboto Flex', {
+                weights: ['variable'],
+                styles: ['normal', 'italic'],
+                display: 'swap',
+                weightRange: '100..1000',
+                axisRanges: { GRAD: '-200..150', wdth: '25..151', opsz: '8..144', slnt: '-10..0' },
+            }),
+        )
+
+        expect(url.searchParams.get('family')).toBe(
+            'Roboto Flex:ital,opsz,slnt,wdth,wght,GRAD@0,8..144,-10..0,25..151,100..1000,-200..150;1,8..144,-10..0,25..151,100..1000,-200..150',
+        )
+    })
+
     it('rejects incomplete font requests', () => {
         expect(() =>
             buildGoogleFontsUrl('Inter', {
