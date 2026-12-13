@@ -33,7 +33,7 @@ jobs:
 
       - name: Use Vite ${{ matrix.vite }}
         if: matrix.vite != '8'
-        run: pnpm add -D vite@^${{ matrix.vite }}
+        run: pnpm add -D vite@^${{ matrix.vite }} --allow-build=esbuild
 
       - name: Lint
         run: pnpm run lint
@@ -44,5 +44,7 @@ jobs:
       - name: Test
         run: pnpm run test
 
+      # tsdown loads its TypeScript config natively from Node 22.6 on. The package itself still runs on Node 20.19.
       - name: Build
+        if: matrix.node != '20.19'
         run: pnpm run build
