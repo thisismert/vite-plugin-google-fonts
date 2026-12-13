@@ -176,6 +176,7 @@ export default function googleFonts(
                 GENERATED_CSS_FILE_NAME,
             )
             const cacheRoot = path.join(packageRoot, '.cache')
+            const outDir = path.resolve(root, config.build.outDir)
             const fontsDir = path.join(cacheRoot, 'fonts')
             const shouldScanWeights =
                 config.command === 'build' &&
@@ -183,7 +184,7 @@ export default function googleFonts(
                 hasStaticFontFamily(options.fonts)
             const usedStaticWeights = shouldScanWeights
                 ? detectUsedStaticWeights(root, {
-                    ignoredPaths: [cacheRoot, cssFilePath],
+                    ignoredPaths: [cacheRoot, cssFilePath, outDir],
                 })
                 : undefined
 

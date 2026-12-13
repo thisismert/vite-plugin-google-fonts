@@ -57,6 +57,7 @@ function createConfig(
         root,
         command,
         logger,
+        build: { outDir: 'dist' },
     } as unknown as ResolvedConfig
 }
 

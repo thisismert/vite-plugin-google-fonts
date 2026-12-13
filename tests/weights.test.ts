@@ -50,6 +50,16 @@ const classes = 'font-bold font-900'
         ])
     })
 
+    it('ignores build output in hidden directories', () => {
+        fs.mkdirSync(path.join(root, '.svelte-kit', 'output'), { recursive: true })
+        fs.writeFileSync(
+            path.join(root, '.svelte-kit', 'output', 'app.css'),
+            '@font-face { font-weight: 100 900; }',
+        )
+
+        expect(detectUsedStaticWeights(root)).toEqual(['400'])
+    })
+
     it('ignores configured paths', () => {
         const ignoredFile = path.join(root, 'ignored.ts')
         fs.writeFileSync(ignoredFile, '.ignored { font-weight: 900; }')

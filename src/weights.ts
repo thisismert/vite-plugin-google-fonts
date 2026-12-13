@@ -161,7 +161,8 @@ function collectCandidateFiles(
         }
 
         if (entry.isDirectory()) {
-            if (IGNORED_DIRS.has(entry.name)) {
+            // Hidden directories hold tool and framework output (.svelte-kit, .astro, .vercel, ...), not source.
+            if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith('.')) {
                 continue
             }
 
