@@ -106,10 +106,34 @@ googleFonts({
 | `fallback` | by category | The font stack used before the font loads, or if it fails. Sans-serif families default to `system-ui, sans-serif`, serif to `ui-serif, serif`, monospace to `ui-monospace, monospace`, and others to `sans-serif`. |
 | `adjustFallback` | `true` | Add a size-matched fallback face. See [Fallback fonts](#fallback-fonts). |
 | `preload` | `false` | Preload this family's font files. See [Preloading](#preloading). |
+| `axes` | none | Variable axes to include besides weight, such as `['wdth', 'opsz']`. See [Variable axes](#variable-axes). |
 | `includeWeights` | none | Only with weight optimization on. Static weights to keep even if the scan doesn't find them, such as `[500, 800]`. |
 | `weights` | all | Only with `optimizeWeights: false`. Static weights such as `[400, 700]`, or `'variable'` for families that have a variable version. |
 
 Variable families download one variable font that covers every weight, so weight optimization skips them. With `optimizeWeights: false` you can still list static `weights` for a variable family if you'd rather have separate files.
+
+## Variable axes
+
+Variable families always include their weight axis. Some have more, such as width (`wdth`), optical size (`opsz`), slant (`slnt`) or custom axes like Roboto Flex's `GRAD`. Ask for them with `axes`, and each is included over its full range:
+
+```ts
+googleFonts({
+  fonts: {
+    Roboto_Flex: { variable: '--font-sans', axes: ['wdth', 'opsz'] },
+  },
+})
+```
+
+```css
+.condensed {
+  font-stretch: 75%;          /* wdth */
+}
+.display {
+  font-variation-settings: 'GRAD' 100;  /* custom axes */
+}
+```
+
+Optical size is applied automatically by the browser (`font-optical-sizing: auto`). Your editor autocompletes the axes each family has. Every axis makes the font files bigger, so only add the ones you use.
 
 ## Fallback fonts
 

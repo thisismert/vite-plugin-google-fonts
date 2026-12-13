@@ -9,6 +9,7 @@ export type {
     FontFamilyOptions,
     FontMap,
     FontDisplay,
+    GoogleFontAxis,
     GoogleFontCategory,
     GoogleFontFamily,
     GoogleFontStyle,
