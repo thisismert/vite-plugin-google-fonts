@@ -14,6 +14,7 @@ import {
     fetchGoogleFontCSS,
 } from './fetch.js'
 import { FONTS_DIR_NAME } from './paths.js'
+import { createFallbackFace } from './fallback.js'
 
 const FAMILIES_DIR_NAME = 'families'
 const CACHE_VERSION = 2
@@ -39,6 +40,7 @@ interface RuntimeFontFamilyOptions {
     subsets?: readonly string[]
     display?: string
     fallback?: string
+    adjustFallback?: boolean
 }
 
 interface FontMetadata {
@@ -61,14 +63,20 @@ interface ResolvedFamily {
     display: string
     variable?: string
     fallback: string
+    category: string
+    adjustFallback: boolean
 }
 
 export interface DownloadedFamily {
+    /** Catalog key, such as `JetBrains_Mono`. */
+    key: string
     family: string
     slug: string
     css: string
     variable?: string
     fallback: string
+    category: string
+    adjustFallback: boolean
 }
 
 function errorMessage(error: unknown): string {
@@ -156,6 +164,15 @@ function validateFamilyOptions(
     ) {
         throw new Error(
             `Font family "${family}" expects "fallback" to be a non-empty string.`,
+        )
+    }
+
+    if (
+        config.adjustFallback !== undefined &&
+        typeof config.adjustFallback !== 'boolean'
+    ) {
+        throw new Error(
+            `Font family "${family}" expects "adjustFallback" to be a boolean.`,
         )
     }
 
@@ -348,6 +365,8 @@ function resolveFamily(
         fallback:
             config.fallback ??
             (CATEGORY_FALLBACKS[metadata.category] ?? 'sans-serif'),
+        category: metadata.category,
+        adjustFallback: config.adjustFallback !== false,
     }
 }
 
@@ -489,11 +508,14 @@ function createDownloadedFamily(
     css: string,
 ): DownloadedFamily {
     return {
+        key: resolved.family,
         family: resolved.familyName,
         slug: resolved.slug,
         css,
         variable: resolved.variable,
         fallback: resolved.fallback,
+        category: resolved.category,
+        adjustFallback: resolved.adjustFallback,
     }
 }
 
@@ -679,7 +701,16 @@ export function generateFontCSS(
     const themeVariables = new Set<string>()
 
     for (const family of downloadedFamilies) {
-        const value = `'${family.family}', ${family.fallback}`
+        const fallbackFace = family.adjustFallback
+            ? createFallbackFace(family.key, family.family, family.category)
+            : undefined
+        if (fallbackFace) {
+            sections.push(fallbackFace.css)
+        }
+
+        const value = fallbackFace
+            ? `'${family.family}', '${fallbackFace.family}', ${family.fallback}`
+            : `'${family.family}', ${family.fallback}`
         if (family.variable && !variables.has(family.variable)) {
             variables.set(family.variable, value)
         }

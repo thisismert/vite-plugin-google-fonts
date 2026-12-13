@@ -63,6 +63,13 @@ export type FontFamilyOptions<
      * @example 'system-ui, sans-serif'
      */
     fallback?: string
+
+    /**
+     * Add a local fallback face (Arial, Times New Roman or Courier New) resized
+     * to this font's metrics, so text doesn't jump when the web font loads.
+     * @default true
+     */
+    adjustFallback?: boolean
 } &
     ([TOptimize] extends [false]
         ? {

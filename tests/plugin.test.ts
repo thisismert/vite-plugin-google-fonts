@@ -134,7 +134,7 @@ describe('googleFontsPlugin', () => {
         expect(alias.find.test('vite-plugin-google-fonts/fonts.cssx')).toBe(false)
         expect(alias.replacement).toBe(generatedPath)
         expect(generatedCSS).toContain('url(./fonts/inter-')
-        expect(generatedCSS).toContain("--font-sans: 'Inter', system-ui, sans-serif;")
+        expect(generatedCSS).toContain("--font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;")
         expect(generatedCSS).not.toContain('@theme inline')
         expect(fs.existsSync(path.join(cacheDir, 'meta.json'))).toBe(true)
         expect(fs.readdirSync(root).sort()).toEqual(['node_modules', 'package.json', 'src'])
