@@ -70,6 +70,8 @@ describe('validateGoogleFontsOptions', () => {
         ['non-boolean adjustFallback', { fonts: { Inter: { adjustFallback: 'yes' } } }, '"adjustFallback" to be a boolean'],
         ['non-css output paths', { output: 'src/fonts', fonts: { Inter: {} } }, '"output" must be a path'],
         ['non-boolean preload', { fonts: { Inter: { preload: 1 } } }, '"preload" to be a boolean'],
+        ['includeWeights without optimization', { optimizeWeights: false, fonts: { Agdasima: { includeWeights: [700] } } }, 'cannot specify "includeWeights"'],
+        ['unsupported includeWeights', { fonts: { Agdasima: { includeWeights: [500] } } }, 'does not support weight'],
         ['weights with optimization', { fonts: { Agdasima: { weights: [400] } } }, 'cannot specify "weights"'],
     ] as const)('rejects %s', (_case, options, message) => {
         expect(() =>
@@ -277,6 +279,24 @@ describe('processAllFonts', () => {
         )
         expect(fetchApi.fetchGoogleFontCSS).not.toHaveBeenCalledWith(
             expect.stringContaining('900'),
+        )
+    })
+
+    it('adds includeWeights to the detected weights', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
+            '/* latin */\n@font-face { src: url(https://example.com/poppins.woff2); }',
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockResolvedValue(Buffer.from('font'))
+
+        await processAllFonts(
+            { fonts: { Poppins: { includeWeights: [800, 300] } } },
+            root,
+            vi.fn(),
+            { usedStaticWeights: ['400', '700'] },
+        )
+
+        expect(fetchApi.fetchGoogleFontCSS).toHaveBeenCalledWith(
+            expect.stringContaining(`family=${encodeURIComponent('Poppins:wght@300;400;700;800')}`),
         )
     })
 

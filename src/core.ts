@@ -36,6 +36,7 @@ const CATEGORY_FALLBACKS: Record<string, string> = {
 interface RuntimeFontFamilyOptions {
     variable?: string
     weights?: readonly number[] | 'variable'
+    includeWeights?: readonly number[]
     styles?: readonly string[]
     subsets?: readonly string[]
     display?: string
@@ -215,6 +216,17 @@ function validateFamilyOptions(
         }
     }
 
+    if (config.includeWeights !== undefined) {
+        if (!optimizeWeights) {
+            throw new Error(
+                `Font family "${family}" cannot specify "includeWeights" while "optimizeWeights" is disabled; list every weight in "weights" instead.`,
+            )
+        }
+
+        assertArrayOption(family, 'includeWeights', config.includeWeights)
+        assertSupportedWeights(family, metadata, config.includeWeights)
+    }
+
     if (config.weights === undefined) {
         return
     }
@@ -230,25 +242,31 @@ function validateFamilyOptions(
         }
 
         assertArrayOption(family, 'weights', config.weights)
-
-        for (const weight of config.weights) {
-            if (
-                typeof weight !== 'number' ||
-                !Number.isInteger(weight) ||
-                !metadata.weights.includes(weight)
-            ) {
-                throw new Error(
-                    `Font family "${family}" does not support weight "${String(weight)}". Supported weights: ${formatAllowedValues(metadata.weights)}.`,
-                )
-            }
-        }
-
+        assertSupportedWeights(family, metadata, config.weights)
         return
     }
 
     throw new Error(
-        `Font family "${family}" cannot specify "weights" while "optimizeWeights" is enabled.`,
+        `Font family "${family}" cannot specify "weights" while "optimizeWeights" is enabled. Use "includeWeights" to add weights the scan can't find.`,
     )
+}
+
+function assertSupportedWeights(
+    family: string,
+    metadata: FontMetadata,
+    weights: readonly unknown[],
+): void {
+    for (const weight of weights) {
+        if (
+            typeof weight !== 'number' ||
+            !Number.isInteger(weight) ||
+            !metadata.weights.includes(weight)
+        ) {
+            throw new Error(
+                `Font family "${family}" does not support weight "${String(weight)}". Supported weights: ${formatAllowedValues(metadata.weights)}.`,
+            )
+        }
+    }
 }
 
 export function validateGoogleFontsOptions(
@@ -337,14 +355,18 @@ function resolveFamily(
     } else if (metadata.variable) {
         weights = ['variable']
     } else {
-        const detectedWeights = optimizeWeights
+        // Without scan results (dev, or optimization off) every weight is used.
+        const detectedWeights = optimizeWeights && usedStaticWeights
             ? [
                 ...new Set(
-                    (usedStaticWeights ?? []).filter((weight) =>
+                    [
+                        ...usedStaticWeights,
+                        ...(config.includeWeights ?? []).map(String),
+                    ].filter((weight) =>
                         metadata.weights.includes(Number(weight)),
                     ),
                 ),
-            ]
+            ].sort((a, b) => Number(a) - Number(b))
             : []
 
         weights = detectedWeights.length > 0
