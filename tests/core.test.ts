@@ -19,6 +19,7 @@ vi.mock('../src/fetch.js', async () => {
 
 import * as fetchApi from '../src/fetch.js'
 import {
+    createLimit,
     generateFontCSS,
     getPreloadFiles,
     processAllFonts,
@@ -438,5 +439,79 @@ describe('cache keys', () => {
         )
 
         expect(fetchApi.fetchGoogleFontCSS).not.toHaveBeenCalled()
+    })
+})
+
+describe('parallel downloads', () => {
+    it('limits how many tasks run at once and keeps their results in order', async () => {
+        const limit = createLimit(2)
+        let active = 0
+        let maxActive = 0
+        const results = await Promise.all(
+            [30, 10, 20, 5, 15].map((delay, index) =>
+                limit(async () => {
+                    active++
+                    maxActive = Math.max(maxActive, active)
+                    await new Promise((resolve) => setTimeout(resolve, delay))
+                    active--
+                    return index
+                }),
+            ),
+        )
+
+        expect(maxActive).toBe(2)
+        expect(results).toEqual([0, 1, 2, 3, 4])
+    })
+
+    it('downloads files and families concurrently, up to 8 requests', async () => {
+        let active = 0
+        let maxActive = 0
+        const track = async <T>(value: T): Promise<T> => {
+            active++
+            maxActive = Math.max(maxActive, active)
+            await new Promise((resolve) => setTimeout(resolve, 10))
+            active--
+            return value
+        }
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockImplementation((url) => {
+            const family = new URL(url).searchParams.get('family')?.split(':')[0] ?? ''
+            const faces = Array.from({ length: 6 }, (_, index) =>
+                `/* latin */\n@font-face { src: url(https://example.com/${encodeURIComponent(family)}-${index}.woff2); }`,
+            )
+            return track(faces.join('\n'))
+        })
+        vi.mocked(fetchApi.downloadFontFile).mockImplementation((url) => track(Buffer.from(url)))
+
+        const families = await processAllFonts(
+            { fonts: { Inter: {}, Roboto: {}, Lora: {} } },
+            root,
+            vi.fn(),
+        )
+
+        expect(maxActive).toBe(8)
+        expect(families.map((family) => family.family)).toEqual(['Inter', 'Roboto', 'Lora'])
+        expect(fs.readdirSync(path.join(root, 'fonts'))).toHaveLength(18)
+    })
+
+    it('removes the files it wrote when any download of a family fails', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
+            Array.from({ length: 4 }, (_, index) =>
+                `/* latin */\n@font-face { src: url(https://example.com/${index}.woff2); }`,
+            ).join('\n'),
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockImplementation(async (url) => {
+            if (url.endsWith('/2.woff2')) {
+                throw new Error('network down')
+            }
+            await new Promise((resolve) => setTimeout(resolve, 10))
+            return Buffer.from(url)
+        })
+        const log = vi.fn()
+
+        await expect(processAllFonts({ fonts: { Inter: {} } }, root, log)).rejects.toThrow(
+            'https://example.com/2.woff2 - network down',
+        )
+        expect(fs.readdirSync(path.join(root, 'fonts'))).toEqual([])
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('Failed to download font file for Inter'))
     })
 })
