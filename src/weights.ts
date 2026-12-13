@@ -58,6 +58,7 @@ const STYLESHEET_EXTENSIONS = new Set([
 ])
 
 const CSS_IMPORT_PATTERN = /@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^\s);]+))\s*\)?/g
+const SCRIPT_IMPORT_PATTERN = /\bimport\s*(?:[\w*{}\s,]+from\s*)?\(?\s*(?:"([^"]+\.css(?:\?[^"]*)?)"|'([^']+\.css(?:\?[^']*)?)')/g
 
 function canonicalPath(value: string): string {
     const resolved = path.resolve(value)
@@ -223,19 +224,21 @@ export function hasStylesheetImport(
     options?: {
         ignoredPaths?: string[]
         importSpecifierTargets?: Readonly<Record<string, string>>
+        /** Other files that count as the stylesheet, such as a copy written into the project. */
+        alternativeTargets?: readonly string[]
     },
 ): boolean {
     const files: string[] = []
     const ignoredPaths = new Set((options?.ignoredPaths ?? []).map((value) => path.resolve(value)))
     const importSpecifierTargets = options?.importSpecifierTargets ?? {}
-    const resolvedTargetFile = canonicalPath(targetFile)
+    const targets = [targetFile, ...(options?.alternativeTargets ?? [])].map(canonicalPath)
 
     collectCandidateFiles(root, files, ignoredPaths)
 
     for (const file of files) {
-        if (!STYLESHEET_EXTENSIONS.has(path.extname(file).toLowerCase())) {
-            continue
-        }
+        const pattern = STYLESHEET_EXTENSIONS.has(path.extname(file).toLowerCase())
+            ? CSS_IMPORT_PATTERN
+            : SCRIPT_IMPORT_PATTERN
 
         let content: string
         try {
@@ -244,15 +247,15 @@ export function hasStylesheetImport(
             continue
         }
 
-        for (const match of content.matchAll(CSS_IMPORT_PATTERN)) {
+        for (const match of content.matchAll(pattern)) {
             const specifier = match[1] ?? match[2] ?? match[3]
-            if (importResolvesToFile(
+            if (targets.some((target) => importResolvesToFile(
                 file,
                 specifier,
                 canonicalPath(root),
-                resolvedTargetFile,
+                target,
                 importSpecifierTargets,
-            )) {
+            ))) {
                 return true
             }
         }
