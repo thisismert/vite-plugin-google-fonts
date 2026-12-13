@@ -106,6 +106,7 @@ googleFonts({
 | `fallback` | by category | The font stack used before the font loads, or if it fails. Sans-serif families default to `system-ui, sans-serif`, serif to `ui-serif, serif`, monospace to `ui-monospace, monospace`, and others to `sans-serif`. |
 | `adjustFallback` | `true` | Add a size-matched fallback face. See [Fallback fonts](#fallback-fonts). |
 | `preload` | `false` | Preload this family's font files. See [Preloading](#preloading). |
+| `includeWeights` | none | Only with weight optimization on. Static weights to keep even if the scan doesn't find them, such as `[500, 800]`. |
 | `weights` | all | Only with `optimizeWeights: false`. Static weights such as `[400, 700]`, or `'variable'` for families that have a variable version. |
 
 Variable families download one variable font that covers every weight, so weight optimization skips them. With `optimizeWeights: false` you can still list static `weights` for a variable family if you'd rather have separate files.
@@ -194,7 +195,17 @@ Static families have a separate file for each weight. During `vite build`, the p
 
 `vite dev` downloads every weight, so nothing goes missing while you work.
 
-Weights built at runtime, such as `` `font-${weight}` ``, can't be found by the scan. If you use those, set `optimizeWeights: false` and list the weights yourself:
+Weights built at runtime, such as `` `font-${weight}` ``, can't be found by the scan. Add them with `includeWeights`:
+
+```ts
+googleFonts({
+  fonts: {
+    Poppins: { includeWeights: [500, 800] },
+  },
+})
+```
+
+To choose every weight yourself instead, turn the scan off and list them in `weights`:
 
 ```ts
 googleFonts({

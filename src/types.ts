@@ -90,7 +90,14 @@ export type FontFamilyOptions<
              */
             weights?: FontWeights<TFamily>
         }
-        : {})
+        : {
+            /**
+             * Static weights to keep in builds even when the source scan doesn't find them,
+             * such as weights in class names built at runtime (`font-${weight}`).
+             * @example [500, 800]
+             */
+            includeWeights?: readonly GoogleFontWeight<TFamily>[]
+        })
 
 export type FontMap<TOptimize extends boolean = false> = Partial<{
     [K in GoogleFontFamily]: FontFamilyOptions<K, TOptimize>
