@@ -1,0 +1,2 @@
+# Matches the supply-chain policy CI enforces: only install versions published at least a day ago.
+minimumReleaseAge: 1440
