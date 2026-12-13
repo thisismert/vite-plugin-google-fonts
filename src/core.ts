@@ -768,7 +768,7 @@ export async function processAllFonts(
                 // Not stored under this configuration's key, so the next start with a connection downloads it.
                 usedEntries.add(fallback.key)
                 ;(context.warn ?? log)(
-                    `${errorMessage(error)}\nUsing ${resolved.familyName} from an earlier configuration in the cache instead; its weights, styles or subsets may differ.`,
+                    `${errorMessage(error)}. Using ${resolved.familyName} from an earlier configuration in the cache instead; its weights, styles or subsets may differ.`,
                 )
                 return createDownloadedFamily(resolved, fallback.css)
             }
