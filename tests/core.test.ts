@@ -66,6 +66,8 @@ describe('validateGoogleFontsOptions', () => {
         ['unsupported styles', { fonts: { Agdasima: { styles: ['italic'] } } }, 'does not support style'],
         ['unsupported subsets', { fonts: { Agdasima: { subsets: ['cyrillic'] } } }, 'does not support subset'],
         ['unsupported weights', { optimizeWeights: false, fonts: { Agdasima: { weights: [500] } } }, 'does not support weight'],
+        ['non-boolean adjustFallback', { fonts: { Inter: { adjustFallback: 'yes' } } }, '"adjustFallback" to be a boolean'],
+        ['non-css output paths', { output: 'src/fonts', fonts: { Inter: {} } }, '"output" must be a path'],
         ['weights with optimization', { fonts: { Agdasima: { weights: [400] } } }, 'cannot specify "weights"'],
     ] as const)('rejects %s', (_case, options, message) => {
         expect(() =>
@@ -81,6 +83,9 @@ describe('generateFontCSS', () => {
         const css = generateFontCSS(
             [
                 {
+                    key: 'Inter',
+                    category: 'sans-serif',
+                    adjustFallback: false,
                     family: 'Inter',
                     slug: 'inter',
                     css: '@font-face { src: url(__FONT_PATH__inter.woff2); }',
@@ -88,6 +93,9 @@ describe('generateFontCSS', () => {
                     fallback: 'system-ui, sans-serif',
                 },
                 {
+                    key: 'JetBrains_Mono',
+                    category: 'monospace',
+                    adjustFallback: false,
                     family: 'JetBrains Mono',
                     slug: 'jetbrains-mono',
                     css: '@font-face { src: url(__FONT_PATH__mono.woff2); }',
@@ -115,6 +123,9 @@ describe('generateFontCSS', () => {
         const css = generateFontCSS(
             [
                 {
+                    key: 'Inter',
+                    category: 'sans-serif',
+                    adjustFallback: false,
                     family: 'Inter',
                     slug: 'inter',
                     css: '',
@@ -127,6 +138,55 @@ describe('generateFontCSS', () => {
 
         expect(css).not.toContain('@theme inline')
         expect(css).toContain("--font-sans: 'Inter', system-ui, sans-serif;")
+    })
+})
+
+describe('size-adjusted fallbacks', () => {
+    const family = {
+        key: 'Inter',
+        family: 'Inter',
+        slug: 'inter',
+        css: '',
+        variable: '--font-sans',
+        fallback: 'system-ui, sans-serif',
+        category: 'sans-serif',
+        adjustFallback: true,
+    }
+
+    it('adds a fallback face matching the font metrics to the stack', () => {
+        const css = generateFontCSS([family], 'fonts/')
+
+        // Inter: ascent 1984, descent -494, unitsPerEm 2048, xWidthAvg 978; Arial: xWidthAvg 913.
+        const sizeAdjust = 978 / 2048 / (913 / 2048)
+        expect(css).toContain("font-family: 'Inter Fallback';")
+        expect(css).toContain("src: local('Arial'), local('Liberation Sans'), local('Arimo');")
+        expect(css).toContain(`size-adjust: ${(sizeAdjust * 100).toFixed(2)}%;`)
+        expect(css).toContain(
+            `ascent-override: ${((1984 / (2048 * sizeAdjust)) * 100).toFixed(2)}%;`,
+        )
+        expect(css).toContain(
+            "--font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;",
+        )
+    })
+
+    it('uses a fallback font of the same category', () => {
+        const serif = generateFontCSS(
+            [{ ...family, key: 'Lora', family: 'Lora', slug: 'lora', category: 'serif' }],
+            'fonts/',
+        )
+        const mono = generateFontCSS(
+            [{ ...family, key: 'JetBrains_Mono', family: 'JetBrains Mono', slug: 'jetbrains-mono', category: 'monospace' }],
+            'fonts/',
+        )
+
+        expect(serif).toContain("local('Times New Roman')")
+        expect(mono).toContain("local('Courier New')")
+    })
+
+    it('can be turned off', () => {
+        const css = generateFontCSS([{ ...family, adjustFallback: false }], 'fonts/')
+
+        expect(css).not.toContain('Fallback')
     })
 })
 

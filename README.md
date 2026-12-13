@@ -6,6 +6,7 @@ Self-host Google Fonts in any Vite app. The plugin downloads the fonts you pick,
 - **Typed configuration.** Every Google Fonts family, weight, style and subset is autocompleted and checked.
 - **Only what you use.** For static (non-variable) fonts, a build scans your source for the weights you use and downloads only those.
 - **Tailwind CSS v4 ready.** Each `variable` you set becomes a theme font, so `font-sans` or `font-display` just work.
+- **No layout shift.** A local fallback font is resized to match each web font, so text doesn't jump when the font arrives.
 - **Cached.** Fonts are downloaded once and reused, including when you switch between `vite dev` and `vite build`.
 
 ## Installation
@@ -103,9 +104,31 @@ googleFonts({
 | `subsets` | `['latin']` | Character subsets to include, such as `'latin-ext'` or `'cyrillic'`. |
 | `display` | `'swap'` | The [`font-display`](https://developer.mozilla.org/docs/Web/CSS/@font-face/font-display) strategy: `'auto'`, `'block'`, `'swap'`, `'fallback'` or `'optional'`. |
 | `fallback` | by category | The font stack used before the font loads, or if it fails. Sans-serif families default to `system-ui, sans-serif`, serif to `ui-serif, serif`, monospace to `ui-monospace, monospace`, and others to `sans-serif`. |
+| `adjustFallback` | `true` | Add a size-matched fallback face. See [Fallback fonts](#fallback-fonts). |
 | `weights` | all | Only with `optimizeWeights: false`. Static weights such as `[400, 700]`, or `'variable'` for families that have a variable version. |
 
 Variable families download one variable font that covers every weight, so weight optimization skips them. With `optimizeWeights: false` you can still list static `weights` for a variable family if you'd rather have separate files.
+
+## Fallback fonts
+
+Until a web font loads, the browser shows a fallback font, which is usually wider or narrower than the web font, so the text shifts when the web font arrives. To avoid that, the plugin adds a fallback face for each family: Arial, Times New Roman or Courier New (whichever matches the font's category), resized with `size-adjust` and the `ascent-override`, `descent-override` and `line-gap-override` descriptors to take up the same space as the web font. It's the same technique `next/font` uses, with metrics from [Capsize](https://github.com/seek-oss/capsize).
+
+```css
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0.00%;
+  size-adjust: 107.12%;
+}
+
+:root {
+  --font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
+}
+```
+
+Turn it off for a family with `adjustFallback: false`.
 
 ## Weight optimization
 
