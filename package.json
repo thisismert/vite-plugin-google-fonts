@@ -21,7 +21,6 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
     },
-    "./fonts.css": "./fonts.css",
     "./preload": {
       "types": "./preload.d.ts",
       "default": "./preload.js"
@@ -29,7 +28,6 @@
   },
   "files": [
     "dist",
-    "fonts.css",
     "preload.js",
     "preload.d.ts"
   ],

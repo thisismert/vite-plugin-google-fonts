@@ -1,6 +1,6 @@
 # vite-plugin-google-fonts
 
-Self-host Google Fonts in any Vite app. The plugin downloads the fonts you pick, caches them in your project, and gives you one stylesheet with local `@font-face` rules, CSS variables and, if you use Tailwind CSS v4, theme mappings.
+Self-host Google Fonts in any Vite app. The plugin downloads the fonts you pick, caches them in your project, and writes one stylesheet into your source with local `@font-face` rules, CSS variables and, if you use Tailwind CSS v4, theme mappings.
 
 - **No requests to Google from your visitors.** Font files are bundled with your app like any other asset.
 - **Typed configuration.** Every Google Fonts family, weight, style and subset is autocompleted and checked.
@@ -39,15 +39,17 @@ export default defineConfig({
 })
 ```
 
-Then import the generated stylesheet from your CSS entry file:
+On `vite dev` and `vite build`, the plugin writes the stylesheet to `src/fonts.css` (change it with [`output`](#options)). Import it from your CSS entry file:
 
 ```css
 /* src/index.css */
 @import "tailwindcss";
-@import "vite-plugin-google-fonts/fonts.css";
+@import "./fonts.css";
 ```
 
-It can be imported from JavaScript too: `import 'vite-plugin-google-fonts/fonts.css'`.
+Or from JavaScript: `import './fonts.css'`.
+
+Because it is a real file in your project, editor tooling such as Tailwind CSS IntelliSense sees your fonts and autocompletes `font-sans`, `font-mono` and the rest. The file is rewritten only when your fonts change. You can commit it or add it to `.gitignore`.
 
 ### With Tailwind CSS v4
 
@@ -71,7 +73,7 @@ Each family also gets a variable named after it, whether or not you set `variabl
 googleFonts({
   fonts: { /* families, see below */ },
   optimizeWeights: true,
-  output: undefined,
+  output: 'src/fonts.css',
 })
 ```
 
@@ -79,7 +81,7 @@ googleFonts({
 | --- | --- | --- |
 | `fonts` | (required) | The families to include, each with its own options. |
 | `optimizeWeights` | `true` | During builds, download only the static weights your source uses. See [Weight optimization](#weight-optimization). |
-| `output` | none | Also write the stylesheet to this path, relative to the Vite root, for example `'src/fonts.css'`. See [Editor support](#editor-support). |
+| `output` | `'src/fonts.css'` | Where to write the generated stylesheet, relative to the Vite root. Font URLs in it are relative to this path. |
 
 ### Font options
 
@@ -240,37 +242,18 @@ googleFonts({
 })
 ```
 
-## Editor support
-
-Tailwind CSS IntelliSense reads your CSS imports from disk, and the `vite-plugin-google-fonts/fonts.css` it finds in `node_modules` is an empty placeholder. The real stylesheet is generated into `node_modules/.cache/google-fonts`, where the editor doesn't look. If you want your font names autocompleted, set `output`:
-
-```ts
-googleFonts({
-  output: 'src/fonts.css',
-  fonts: { Inter: { variable: '--font-sans' } },
-})
-```
-
-```css
-@import "tailwindcss";
-@import "./fonts.css";
-```
-
-The file is rewritten only when your fonts change. You can commit it or add it to `.gitignore`.
-
 ## How it works
 
-On `vite dev` and `vite build`, the plugin requests each family from the Google Fonts API, keeps the subsets you asked for, downloads the font files, and writes:
+On `vite dev` and `vite build`, the plugin requests each family from the Google Fonts API, keeps the subsets you asked for, downloads the font files into a cache, and writes the stylesheet to `output`. The cache lives in:
 
 ```text
 node_modules/.cache/google-fonts/
-├── fonts.css      the generated stylesheet
 ├── fonts/         downloaded font files
 ├── families/      one stylesheet per family and configuration
 └── meta.json      cache index
 ```
 
-`vite-plugin-google-fonts/fonts.css` is an alias for that `fonts.css`, so each project (each app in a monorepo, too) gets its own copy. The cache is safe to delete; it is rebuilt on the next start. Fonts are downloaded only when a configuration isn't cached yet, so later starts work offline.
+The stylesheet points at the font files there with relative URLs, and Vite bundles them like any other asset. Each project (each app in a monorepo, too) gets its own cache. The cache is safe to delete; it is rebuilt on the next start. Fonts are downloaded only when a configuration isn't cached yet, so later starts work offline.
 
 If Google Fonts can't be reached for a configuration that isn't cached yet (say, you changed `subsets` on a plane), the plugin uses the most recent cached configuration of that family instead and prints a warning. The next start with a connection downloads the right files. A family that was never downloaded still fails the build.
 

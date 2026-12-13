@@ -119,11 +119,10 @@ export type FontMap<TOptimize extends boolean = false> = Partial<{
 
 interface SharedPluginOptions {
     /**
-     * Also write the generated stylesheet to this path, relative to the Vite root,
-     * and import that file instead of `vite-plugin-google-fonts/fonts.css`.
-     * Useful for editor tooling such as Tailwind CSS IntelliSense, which cannot
-     * see the stylesheet in `node_modules/.cache`. The file can be committed or gitignored.
-     * @example 'src/fonts.css'
+     * Where to write the generated stylesheet, relative to the Vite root.
+     * Import it from your CSS entry file. The file is regenerated on every
+     * dev and build start, so it can be committed or gitignored.
+     * @default 'src/fonts.css'
      */
     output?: string
 }

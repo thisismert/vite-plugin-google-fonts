@@ -73,7 +73,7 @@ function getHookFunction(
 
 type TestPlugin = ReturnType<typeof googleFontsPlugin>[number]
 
-function runConfig(plugin: TestPlugin): { resolve: { alias: Array<{ find: RegExp; replacement: string }> } } {
+function runConfig(plugin: TestPlugin): { resolve?: unknown } {
     const hook = getHookFunction(plugin.config) as
         | ((config: { root: string }) => unknown)
         | undefined
@@ -82,7 +82,7 @@ function runConfig(plugin: TestPlugin): { resolve: { alias: Array<{ find: RegExp
         throw new Error('Plugin does not define config')
     }
 
-    return hook({ root }) as { resolve: { alias: Array<{ find: RegExp; replacement: string }> } }
+    return hook({ root }) as { resolve?: unknown }
 }
 
 function resolveConfig(plugin: TestPlugin, config: ResolvedConfig): void {
@@ -113,59 +113,58 @@ async function runBuildStart(
 }
 
 describe('googleFontsPlugin', () => {
-    it('aliases the package import to a stylesheet in the project cache', async () => {
+    it('writes the stylesheet to src/fonts.css by default', async () => {
         const logger = { info: vi.fn(), warn: vi.fn() }
         fs.mkdirSync(path.join(root, 'src'), { recursive: true })
-        fs.writeFileSync(
-            path.join(root, 'src', 'index.css'),
-            '@import "vite-plugin-google-fonts/fonts.css";',
-        )
+        fs.writeFileSync(path.join(root, 'src', 'index.css'), '@import "./fonts.css";')
         const plugin = googleFontsPlugin({
             fonts: { Inter: { variable: '--font-sans' } },
         })[0]
-        const alias = runConfig(plugin).resolve.alias[0]
+        expect(runConfig(plugin).resolve).toBeUndefined()
         resolveConfig(plugin, createConfig('serve', logger))
 
         await runBuildStart(plugin)
 
-        const generatedPath = path.join(cacheDir, 'fonts.css')
-        const generatedCSS = fs.readFileSync(generatedPath, 'utf8')
-
-        expect(alias.find.test('vite-plugin-google-fonts/fonts.css')).toBe(true)
-        expect(alias.find.test('vite-plugin-google-fonts/fonts.cssx')).toBe(false)
-        expect(alias.replacement).toBe(generatedPath)
-        expect(generatedCSS).toContain('url(./fonts/inter-')
+        const generatedCSS = fs.readFileSync(path.join(root, 'src', 'fonts.css'), 'utf8')
+        expect(generatedCSS).toContain('url(../node_modules/.cache/google-fonts/fonts/inter-')
         expect(generatedCSS).toContain("--font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;")
         expect(generatedCSS).not.toContain('@theme inline')
         expect(fs.existsSync(path.join(cacheDir, 'meta.json'))).toBe(true)
-        expect(fs.readdirSync(root).sort()).toEqual(['node_modules', 'package.json', 'src'])
-        expect(logger.warn).not.toHaveBeenCalled()
-    })
-
-    it('writes the optional output file with paths relative to it', async () => {
-        const logger = { info: vi.fn(), warn: vi.fn() }
-        fs.mkdirSync(path.join(root, 'src'), { recursive: true })
-        fs.writeFileSync(path.join(root, 'src', 'main.ts'), "import './fonts.css'\n")
-        const plugin = googleFontsPlugin({
-            output: 'src/fonts.css',
-            fonts: { Inter: {} },
-        })[0]
-        resolveConfig(plugin, createConfig('serve', logger))
-
-        await runBuildStart(plugin)
-
-        const outputCSS = fs.readFileSync(path.join(root, 'src', 'fonts.css'), 'utf8')
-        expect(outputCSS).toContain('url(../node_modules/.cache/google-fonts/fonts/inter-')
+        expect(fs.existsSync(path.join(cacheDir, 'fonts.css'))).toBe(false)
         expect(logger.info).toHaveBeenCalledWith(
             '[google-fonts] Generated src/fonts.css',
             { timestamp: true },
         )
         expect(logger.warn).not.toHaveBeenCalled()
 
+        // An unchanged stylesheet is neither rewritten nor reported again.
+        logger.info.mockClear()
         const { mtimeMs } = fs.statSync(path.join(root, 'src', 'fonts.css'))
         await new Promise((resolve) => setTimeout(resolve, 20))
         await runBuildStart(plugin)
         expect(fs.statSync(path.join(root, 'src', 'fonts.css')).mtimeMs).toBe(mtimeMs)
+        expect(logger.info).not.toHaveBeenCalledWith(
+            '[google-fonts] Generated src/fonts.css',
+            { timestamp: true },
+        )
+    })
+
+    it('writes the stylesheet to the output path with font paths relative to it', async () => {
+        const logger = { info: vi.fn(), warn: vi.fn() }
+        fs.mkdirSync(path.join(root, 'app', 'styles'), { recursive: true })
+        fs.writeFileSync(path.join(root, 'app', 'main.ts'), "import './styles/google-fonts.css'\n")
+        const plugin = googleFontsPlugin({
+            output: 'app/styles/google-fonts.css',
+            fonts: { Inter: {} },
+        })[0]
+        resolveConfig(plugin, createConfig('serve', logger))
+
+        await runBuildStart(plugin)
+
+        const outputCSS = fs.readFileSync(path.join(root, 'app', 'styles', 'google-fonts.css'), 'utf8')
+        expect(outputCSS).toContain('url(../../node_modules/.cache/google-fonts/fonts/inter-')
+        expect(fs.existsSync(path.join(root, 'src', 'fonts.css'))).toBe(false)
+        expect(logger.warn).not.toHaveBeenCalled()
     })
 
     it('does not emit the Tailwind theme for Tailwind v3', async () => {
@@ -182,7 +181,7 @@ describe('googleFontsPlugin', () => {
 
         await runBuildStart(plugin)
 
-        expect(fs.readFileSync(path.join(cacheDir, 'fonts.css'), 'utf8')).not.toContain('@theme')
+        expect(fs.readFileSync(path.join(root, 'src', 'fonts.css'), 'utf8')).not.toContain('@theme')
     })
 
     it('emits the Tailwind theme when Tailwind is installed', async () => {
@@ -203,7 +202,7 @@ describe('googleFontsPlugin', () => {
         await runBuildStart(plugin)
 
         const generatedCSS = fs.readFileSync(
-            path.join(cacheDir, 'fonts.css'),
+            path.join(root, 'src', 'fonts.css'),
             'utf8',
         )
         expect(generatedCSS).toContain('@theme inline')
@@ -221,7 +220,7 @@ describe('googleFontsPlugin', () => {
 
         expect(logger.warn).toHaveBeenCalledTimes(1)
         expect(logger.warn).toHaveBeenCalledWith(
-            expect.stringContaining('vite-plugin-google-fonts/fonts.css'),
+            expect.stringContaining('src/fonts.css is not imported'),
             { timestamp: true },
         )
     })
@@ -229,7 +228,7 @@ describe('googleFontsPlugin', () => {
     it('serves the preload module and warns without an index.html', async () => {
         const logger = { info: vi.fn(), warn: vi.fn() }
         fs.mkdirSync(path.join(root, 'src'), { recursive: true })
-        fs.writeFileSync(path.join(root, 'src', 'app.css'), '@import "vite-plugin-google-fonts/fonts.css";')
+        fs.writeFileSync(path.join(root, 'src', 'app.css'), '@import "./fonts.css";')
         vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
             '/* latin */\n@font-face { font-style: normal; src: url(https://example.com/inter.woff2); }',
         )

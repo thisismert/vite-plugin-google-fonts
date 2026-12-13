@@ -1,9 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-/** The specifier applications import; the plugin aliases it to the project's generated stylesheet. */
-export const STYLESHEET_IMPORT = 'vite-plugin-google-fonts/fonts.css'
-export const STYLESHEET_FILE_NAME = 'fonts.css'
+/** Where the generated stylesheet goes when `output` is not set, relative to the Vite root. */
+export const DEFAULT_OUTPUT = 'src/fonts.css'
 export const FONTS_DIR_NAME = 'fonts'
 
 /** The nearest directory at or above `root` that has a package.json, like Vite's own cache directory. */
@@ -24,7 +23,7 @@ function findPackageRoot(root: string): string {
     }
 }
 
-/** Where downloaded fonts and the generated stylesheet live: `<package>/node_modules/.cache/google-fonts`. */
+/** Where downloaded fonts and cached Google Fonts CSS live: `<package>/node_modules/.cache/google-fonts`. */
 export function resolveCacheDir(root: string): string {
     return path.join(findPackageRoot(root), 'node_modules', '.cache', 'google-fonts')
 }

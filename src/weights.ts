@@ -187,15 +187,8 @@ function importResolvesToFile(
     specifier: string,
     root: string,
     targetFile: string,
-    importSpecifierTargets: Readonly<Record<string, string>>,
 ): boolean {
     const cleanSpecifier = specifier.split(/[?#]/, 1)[0]
-    const importTarget = importSpecifierTargets[cleanSpecifier]
-
-    if (importTarget !== undefined) {
-        return canonicalPath(importTarget) === targetFile
-    }
-
     const targetRelativePath = path.relative(
         canonicalPath(root),
         targetFile,
@@ -223,15 +216,11 @@ export function hasStylesheetImport(
     targetFile: string,
     options?: {
         ignoredPaths?: string[]
-        importSpecifierTargets?: Readonly<Record<string, string>>
-        /** Other files that count as the stylesheet, such as a copy written into the project. */
-        alternativeTargets?: readonly string[]
     },
 ): boolean {
     const files: string[] = []
     const ignoredPaths = new Set((options?.ignoredPaths ?? []).map((value) => path.resolve(value)))
-    const importSpecifierTargets = options?.importSpecifierTargets ?? {}
-    const targets = [targetFile, ...(options?.alternativeTargets ?? [])].map(canonicalPath)
+    const target = canonicalPath(targetFile)
 
     collectCandidateFiles(root, files, ignoredPaths)
 
@@ -249,13 +238,7 @@ export function hasStylesheetImport(
 
         for (const match of content.matchAll(pattern)) {
             const specifier = match[1] ?? match[2] ?? match[3]
-            if (targets.some((target) => importResolvesToFile(
-                file,
-                specifier,
-                canonicalPath(root),
-                target,
-                importSpecifierTargets,
-            ))) {
+            if (importResolvesToFile(file, specifier, canonicalPath(root), target)) {
                 return true
             }
         }
