@@ -42,11 +42,13 @@ afterEach(() => {
 function createConfig(
     command: 'serve' | 'build',
     logger: { info: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> },
+    server: { hmr?: boolean; ws?: boolean } = {},
 ): ResolvedConfig {
     return {
         root,
         command,
         logger,
+        server,
         base: '/',
         build: { outDir: 'dist', rollupOptions: {} },
     } as unknown as ResolvedConfig
@@ -165,6 +167,24 @@ describe('googleFontsPlugin', () => {
         expect(outputCSS).toContain('url(../../node_modules/.cache/google-fonts/fonts/inter-')
         expect(fs.existsSync(path.join(root, 'src', 'fonts.css'))).toBe(false)
         expect(logger.warn).not.toHaveBeenCalled()
+    })
+
+    it('optimizes weights on a dev server without HMR or websocket, like the one Astro starts during build', async () => {
+        fs.mkdirSync(path.join(root, 'src'), { recursive: true })
+        fs.writeFileSync(path.join(root, 'src', 'app.css'), '@import "./fonts.css";\nh1 { font-weight: 600; }')
+        const detected = expect.stringContaining('Detected static weights')
+
+        const devLogger = { info: vi.fn(), warn: vi.fn() }
+        const devPlugin = googleFontsPlugin({ fonts: { Poppins: {} } })[0]
+        resolveConfig(devPlugin, createConfig('serve', devLogger))
+        await runBuildStart(devPlugin)
+        expect(devLogger.info).not.toHaveBeenCalledWith(detected, { timestamp: true })
+
+        const headlessLogger = { info: vi.fn(), warn: vi.fn() }
+        const headlessPlugin = googleFontsPlugin({ fonts: { Poppins: {} } })[0]
+        resolveConfig(headlessPlugin, createConfig('serve', headlessLogger, { hmr: false, ws: false }))
+        await runBuildStart(headlessPlugin)
+        expect(headlessLogger.info).toHaveBeenCalledWith(detected, { timestamp: true })
     })
 
     it('does not emit the Tailwind theme for Tailwind v3', async () => {

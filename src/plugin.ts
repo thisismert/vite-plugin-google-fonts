@@ -75,6 +75,14 @@ function writeIfChanged(filePath: string, content: string): boolean {
     return true
 }
 
+/**
+ * A dev server nobody browses: no HMR and no websocket. Frameworks start one during their own build
+ * (Astro's sync step does), and it should produce the same stylesheet as the build that follows.
+ */
+function isDevServer(config: ResolvedConfig): boolean {
+    return config.command === 'serve' && !(config.server.hmr === false && config.server.ws === false)
+}
+
 function hasHtmlEntry(config: ResolvedConfig): boolean {
     if (fs.existsSync(path.join(config.root, 'index.html'))) {
         return true
@@ -143,7 +151,7 @@ export default function googleFonts(
             stylesheetPath,
         ]
         const shouldScanWeights =
-            config.command === 'build' &&
+            !isDevServer(config) &&
             options.optimizeWeights !== false &&
             hasStaticFontFamily(options.fonts)
         const usedStaticWeights = shouldScanWeights
@@ -179,7 +187,7 @@ export default function googleFonts(
         }
 
         if (
-            config.command === 'serve' &&
+            isDevServer(config) &&
             !hasShownImportNotice &&
             !hasStylesheetImport(root, stylesheetPath, { ignoredPaths })
         ) {
