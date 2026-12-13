@@ -105,6 +105,7 @@ googleFonts({
 | `display` | `'swap'` | The [`font-display`](https://developer.mozilla.org/docs/Web/CSS/@font-face/font-display) strategy: `'auto'`, `'block'`, `'swap'`, `'fallback'` or `'optional'`. |
 | `fallback` | by category | The font stack used before the font loads, or if it fails. Sans-serif families default to `system-ui, sans-serif`, serif to `ui-serif, serif`, monospace to `ui-monospace, monospace`, and others to `sans-serif`. |
 | `adjustFallback` | `true` | Add a size-matched fallback face. See [Fallback fonts](#fallback-fonts). |
+| `preload` | `false` | Preload this family's font files. See [Preloading](#preloading). |
 | `weights` | all | Only with `optimizeWeights: false`. Static weights such as `[400, 700]`, or `'variable'` for families that have a variable version. |
 
 Variable families download one variable font that covers every weight, so weight optimization skips them. With `optimizeWeights: false` you can still list static `weights` for a variable family if you'd rather have separate files.
@@ -129,6 +130,59 @@ Until a web font loads, the browser shows a fallback font, which is usually wide
 ```
 
 Turn it off for a family with `adjustFallback: false`.
+
+## Preloading
+
+Browsers only start downloading a font once they've parsed the CSS and found text that uses it. Preloading starts the download right away, so the font is more likely to be ready before first paint. Set `preload: true` on the one or two families visible above the fold; every preloaded file competes with your other resources.
+
+```ts
+googleFonts({
+  fonts: {
+    Inter: { variable: '--font-sans', preload: true },
+  },
+})
+```
+
+The plugin preloads the family's upright (non-italic) files in every subset and weight you request, so keep `subsets` to what you need.
+
+In apps with an `index.html`, the links are added automatically, in dev and in builds.
+
+Frameworks that render the document themselves (TanStack Start, SvelteKit, Astro, ...) have no `index.html` for the plugin to change. Import the links from `vite-plugin-google-fonts/preload` and render them in your document head. They work during SSR and point at the built, hashed files.
+
+**TanStack Start** (`src/routes/__root.tsx`):
+
+```tsx
+import { preloadLinks } from 'vite-plugin-google-fonts/preload'
+
+export const Route = createRootRoute({
+  head: () => ({
+    links: [...preloadLinks, { rel: 'stylesheet', href: appCss }],
+  }),
+})
+```
+
+**SvelteKit** (`src/routes/+layout.svelte`):
+
+```svelte
+<script>
+  import { preloadHtml } from 'vite-plugin-google-fonts/preload'
+</script>
+
+<svelte:head>{@html preloadHtml}</svelte:head>
+```
+
+**Astro** (in your layout's `<head>`):
+
+```astro
+---
+import { preloadHtml } from 'vite-plugin-google-fonts/preload'
+---
+<head>
+  <Fragment set:html={preloadHtml} />
+</head>
+```
+
+`preloadLinks` is an array of `{ rel, href, as, type, crossOrigin }` objects; `preloadHtml` is the same links as an HTML string. If a family sets `preload` and the project has neither an `index.html` nor an import of `vite-plugin-google-fonts/preload`, the plugin warns.
 
 ## Weight optimization
 

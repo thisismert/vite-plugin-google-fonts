@@ -20,6 +20,7 @@ vi.mock('../src/fetch.js', async () => {
 import * as fetchApi from '../src/fetch.js'
 import {
     generateFontCSS,
+    getPreloadFiles,
     processAllFonts,
     validateGoogleFontsOptions,
 } from '../src/core.js'
@@ -68,6 +69,7 @@ describe('validateGoogleFontsOptions', () => {
         ['unsupported weights', { optimizeWeights: false, fonts: { Agdasima: { weights: [500] } } }, 'does not support weight'],
         ['non-boolean adjustFallback', { fonts: { Inter: { adjustFallback: 'yes' } } }, '"adjustFallback" to be a boolean'],
         ['non-css output paths', { output: 'src/fonts', fonts: { Inter: {} } }, '"output" must be a path'],
+        ['non-boolean preload', { fonts: { Inter: { preload: 1 } } }, '"preload" to be a boolean'],
         ['weights with optimization', { fonts: { Agdasima: { weights: [400] } } }, 'cannot specify "weights"'],
     ] as const)('rejects %s', (_case, options, message) => {
         expect(() =>
@@ -86,6 +88,7 @@ describe('generateFontCSS', () => {
                     key: 'Inter',
                     category: 'sans-serif',
                     adjustFallback: false,
+                    preload: false,
                     family: 'Inter',
                     slug: 'inter',
                     css: '@font-face { src: url(__FONT_PATH__inter.woff2); }',
@@ -96,6 +99,7 @@ describe('generateFontCSS', () => {
                     key: 'JetBrains_Mono',
                     category: 'monospace',
                     adjustFallback: false,
+                    preload: false,
                     family: 'JetBrains Mono',
                     slug: 'jetbrains-mono',
                     css: '@font-face { src: url(__FONT_PATH__mono.woff2); }',
@@ -126,6 +130,7 @@ describe('generateFontCSS', () => {
                     key: 'Inter',
                     category: 'sans-serif',
                     adjustFallback: false,
+                    preload: false,
                     family: 'Inter',
                     slug: 'inter',
                     css: '',
@@ -151,6 +156,7 @@ describe('size-adjusted fallbacks', () => {
         fallback: 'system-ui, sans-serif',
         category: 'sans-serif',
         adjustFallback: true,
+        preload: false,
     }
 
     it('adds a fallback face matching the font metrics to the stack', () => {
@@ -362,5 +368,55 @@ describe('processAllFonts', () => {
         expect(fs.readdirSync(path.join(root, 'families'))).toHaveLength(3)
         // Font files of dropped configurations are kept for a grace period, in case another process is using them.
         expect(fs.readdirSync(path.join(root, 'fonts'))).toHaveLength(5)
+    })
+})
+
+describe('getPreloadFiles', () => {
+    const base = {
+        key: 'Inter',
+        family: 'Inter',
+        slug: 'inter',
+        fallback: 'sans-serif',
+        category: 'sans-serif',
+        adjustFallback: true,
+        preload: true,
+    }
+
+    it('returns the files of upright faces', () => {
+        const css = `
+/* latin */
+@font-face { font-style: italic; src: url(__FONT_PATH__inter-latin-i.woff2); }
+/* latin */
+@font-face { font-style: normal; font-weight: 400; src: url(__FONT_PATH__inter-latin-400.woff2); }
+@font-face { font-style: normal; font-weight: 700; src: url(__FONT_PATH__inter-latin-700.woff2); }
+`
+        expect(getPreloadFiles({ ...base, css })).toEqual([
+            'inter-latin-400.woff2',
+            'inter-latin-700.woff2',
+        ])
+    })
+
+    it('falls back to italic faces for italic-only families', () => {
+        const css = '@font-face { font-style: italic; src: url(__FONT_PATH__a.woff2); }'
+        expect(getPreloadFiles({ ...base, css })).toEqual(['a.woff2'])
+    })
+})
+
+describe('cache keys', () => {
+    it('does not download again when only non-download options change', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
+            '/* latin */\n@font-face { src: url(https://example.com/inter.woff2); }',
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockResolvedValue(Buffer.from('font'))
+
+        await processAllFonts({ fonts: { Inter: {} } }, root, vi.fn())
+        vi.clearAllMocks()
+        await processAllFonts(
+            { fonts: { Inter: { preload: true, adjustFallback: false, variable: '--font-sans', fallback: 'serif' } } },
+            root,
+            vi.fn(),
+        )
+
+        expect(fetchApi.fetchGoogleFontCSS).not.toHaveBeenCalled()
     })
 })
