@@ -1,20 +1,25 @@
 # vite-plugin-google-fonts
 
-A Vite plugin that downloads Google Fonts at startup, stores the font files in a package-local cache, and generates a package stylesheet with local `@font-face` rules, CSS variables, and Tailwind theme mappings.
+Self-host Google Fonts in any Vite app. The plugin downloads the fonts you pick, caches them in your project, and gives you one stylesheet with local `@font-face` rules, CSS variables and, if you use Tailwind CSS v4, theme mappings.
 
-This was something I vibecoded to use in a project, but then I decided to release it as a seperate project.
-
-I am still working on docs, for now you can check below for basic usage and options. If you have any questions, feel free to open an issue.
+- **No requests to Google from your visitors.** Font files are bundled with your app like any other asset.
+- **Typed configuration.** Every Google Fonts family, weight, style and subset is autocompleted and checked.
+- **Only what you use.** For static (non-variable) fonts, a build scans your source for the weights you use and downloads only those.
+- **Tailwind CSS v4 ready.** Each `variable` you set becomes a theme font, so `font-sans` or `font-display` just work.
+- **Cached.** Fonts are downloaded once and reused, including when you switch between `vite dev` and `vite build`.
 
 ## Installation
 
 ```bash
-pn i vite-plugin-google-fonts
+pnpm add -D vite-plugin-google-fonts
+# or: npm i -D vite-plugin-google-fonts / yarn add -D vite-plugin-google-fonts
 ```
+
+Requires Node.js `^20.19.0 || >=22.12.0` and Vite 7 or 8.
 
 ## Usage
 
-The plugin generates `node_modules/vite-plugin-google-fonts/fonts.css`. Import the package stylesheet from the application's CSS entry after configuring the plugin.
+Add the plugin and choose your fonts. Family names use underscores in place of spaces (`JetBrains_Mono`).
 
 ```ts
 // vite.config.ts
@@ -25,17 +30,15 @@ export default defineConfig({
   plugins: [
     googleFonts({
       fonts: {
-        Inter: {
-          variable: '--font-sans',
-        },
-        JetBrains_Mono: {
-          variable: '--font-mono',
-        },
+        Inter: { variable: '--font-sans' },
+        JetBrains_Mono: { variable: '--font-mono' },
       },
     }),
   ],
 })
 ```
+
+Then import the generated stylesheet from your CSS entry file:
 
 ```css
 /* src/index.css */
@@ -43,76 +46,122 @@ export default defineConfig({
 @import "vite-plugin-google-fonts/fonts.css";
 ```
 
-```ts
-// src/main.tsx
-import './index.css'
+It can be imported from JavaScript too: `import 'vite-plugin-google-fonts/fonts.css'`.
+
+### With Tailwind CSS v4
+
+Every `variable` becomes a Tailwind theme font. With the config above, `font-sans` uses Inter and `font-mono` uses JetBrains Mono. Pick any name: `variable: '--font-display'` gives you `font-display`.
+
+### Without Tailwind
+
+The stylesheet defines your variables on `:root`, so use them directly:
+
+```css
+body {
+  font-family: var(--font-sans);
+}
 ```
 
-## Features
-
-- Downloads and self hosts fonts so you don't have to rely on Google Fonts CDN.
-- Supports variable and static families, including custom weights, styles, and subsets.
-- Generates the stylesheet inside the installed package, so no generated files are added to your project source tree.
-- Auto-generates Tailwind theme mappings for variable families so you can use them with Tailwind.
-- Typesafe configuration with autocomplete and validation in IDEs. 
-- Optimizes static families by scanning source files for used weights and only including those in the generated stylesheet to reduce build times and bundle sizes.
-
-## Generated files
-
-The generated stylesheet and cache live in the installed plugin package:
-
-```text
-node_modules/vite-plugin-google-fonts/
-├── fonts.css
-└── .cache/
-    ├── meta.json
-    ├── <family>.css
-    └── fonts/
-```
-
-By default, the `.cache` directory contains downloaded font files, one stylesheet per family, and a manifest used for cache validation. It is safe to delete; the plugin recreates it on the next Vite start. Since these files are inside `node_modules`, they do not add generated files to the application source tree.
-
-This output strategy requires a physical, writable `node_modules` installation. Plug'n'Play package setups do not provide a package directory for the generated file and are not supported.
-
-During `vite dev`, the plugin scans stylesheet source files for `vite-plugin-google-fonts/fonts.css` and warns if it cannot find an import.
+Each family also gets a variable named after it, whether or not you set `variable`: `--font-inter`, `--font-jetbrains-mono`.
 
 ## Options
 
-### `optimizeWeights`
+```ts
+googleFonts({
+  fonts: { /* families, see below */ },
+  optimizeWeights: true,
+  output: undefined,
+})
+```
 
-Default: `true`
+| Option | Default | Description |
+| --- | --- | --- |
+| `fonts` | (required) | The families to include, each with its own options. |
+| `optimizeWeights` | `true` | During builds, download only the static weights your source uses. See [Weight optimization](#weight-optimization). |
+| `output` | none | Also write the stylesheet to this path, relative to the Vite root, for example `'src/fonts.css'`. See [Editor support](#editor-support). |
 
-For non-variable families, the plugin scans supported source files for CSS declarations, inline styles, and utility classes such as `font-bold` or `font-700`, then only includes matching catalog weights to reduce build times and bundle sizes.
-
-Variable families are downloaded as one variable font and are not scanned.
-
-Set `optimizeWeights: false` to choose static weights manually (not recommended):
+### Font options
 
 ```ts
 googleFonts({
-  optimizeWeights: false,
   fonts: {
     Poppins: {
-      weights: [400, 500, 700],
+      variable: '--font-display',
       styles: ['normal', 'italic'],
       subsets: ['latin', 'latin-ext'],
-      variable: '--font-sans',
-    },
-    Playfair_Display: {
-      weights: 'variable',
-      variable: '--font-display',
+      display: 'swap',
+      fallback: 'system-ui, sans-serif',
     },
   },
 })
 ```
 
-Without an explicit `weights` value, a variable family uses its variable range and a static family uses all catalog-supported weights.
+| Option | Default | Description |
+| --- | --- | --- |
+| `variable` | none | A CSS custom property for this family, such as `'--font-sans'`. Also becomes a Tailwind theme font. |
+| `styles` | `['normal']` | `'normal'` and/or `'italic'`, as the family supports. |
+| `subsets` | `['latin']` | Character subsets to include, such as `'latin-ext'` or `'cyrillic'`. |
+| `display` | `'swap'` | The [`font-display`](https://developer.mozilla.org/docs/Web/CSS/@font-face/font-display) strategy: `'auto'`, `'block'`, `'swap'`, `'fallback'` or `'optional'`. |
+| `fallback` | by category | The font stack used before the font loads, or if it fails. Sans-serif families default to `system-ui, sans-serif`, serif to `ui-serif, serif`, monospace to `ui-monospace, monospace`, and others to `sans-serif`. |
+| `weights` | all | Only with `optimizeWeights: false`. Static weights such as `[400, 700]`, or `'variable'` for families that have a variable version. |
 
-### Per-family options
+Variable families download one variable font that covers every weight, so weight optimization skips them. With `optimizeWeights: false` you can still list static `weights` for a variable family if you'd rather have separate files.
 
-- `variable`: Add a custom CSS variable for the family.
-- `styles`: Choose font styles You want to include. (defaults to `['normal']`)
-- `subsets`: Choose font subsets you want to include. (defaults to `['latin']`)
-- `display`: Choose the font display method you want to use. (defaults to `swap`)
-- `fallback`: Choose a fallback font stack. (defaults to a category-appropriate system stack: `system-ui, sans-serif` for sans-serif families, `system-ui, monospace` for monospace families)
-- `weights`: Choose the custom weights you want to include. Only available when `optimizeWeights: false`. (defaults to all catalog-supported weights)
+## Weight optimization
+
+Static families have a separate file for each weight. During `vite build`, the plugin scans your source files for the weights you use and downloads only those (plus 400). It recognizes:
+
+- CSS: `font-weight: 600`, `font-weight: bold`, `font: 700 1rem/1.5 ...`
+- Inline styles: `fontWeight: 600`, `fontWeight: 'bold'`
+- Utility classes: `font-semibold`, `font-bold`, `font-700`, `font-[600]`
+
+`vite dev` downloads every weight, so nothing goes missing while you work.
+
+Weights built at runtime, such as `` `font-${weight}` ``, can't be found by the scan. If you use those, set `optimizeWeights: false` and list the weights yourself:
+
+```ts
+googleFonts({
+  optimizeWeights: false,
+  fonts: {
+    Poppins: { weights: [400, 500, 700] },
+  },
+})
+```
+
+## Editor support
+
+Tailwind CSS IntelliSense reads your CSS imports from disk, and the `vite-plugin-google-fonts/fonts.css` it finds in `node_modules` is an empty placeholder. The real stylesheet is generated into `node_modules/.cache/google-fonts`, where the editor doesn't look. If you want your font names autocompleted, set `output`:
+
+```ts
+googleFonts({
+  output: 'src/fonts.css',
+  fonts: { Inter: { variable: '--font-sans' } },
+})
+```
+
+```css
+@import "tailwindcss";
+@import "./fonts.css";
+```
+
+The file is rewritten only when your fonts change. You can commit it or add it to `.gitignore`.
+
+## How it works
+
+On `vite dev` and `vite build`, the plugin requests each family from the Google Fonts API, keeps the subsets you asked for, downloads the font files, and writes:
+
+```text
+node_modules/.cache/google-fonts/
+├── fonts.css      the generated stylesheet
+├── fonts/         downloaded font files
+├── families/      one stylesheet per family and configuration
+└── meta.json      cache index
+```
+
+`vite-plugin-google-fonts/fonts.css` is an alias for that `fonts.css`, so each project (each app in a monorepo, too) gets its own copy. The cache is safe to delete; it is rebuilt on the next start. Fonts are downloaded only when a configuration isn't cached yet, so later starts work offline.
+
+During `vite dev`, the plugin warns if nothing imports the stylesheet.
+
+## License
+
+MIT
