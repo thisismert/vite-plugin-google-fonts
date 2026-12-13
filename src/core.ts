@@ -20,6 +20,35 @@ const FAMILIES_DIR_NAME = 'families'
 const CACHE_VERSION = 2
 const KEPT_ENTRIES_PER_FAMILY = 3
 const UNREFERENCED_FILE_GRACE_MS = 10 * 60 * 1000
+/** Requests to Google Fonts in flight at once, across all families. */
+const MAX_CONCURRENT_REQUESTS = 8
+
+type Limit = <T>(task: () => Promise<T>) => Promise<T>
+
+/** Runs at most `concurrency` tasks at a time, in the order they were queued. */
+export function createLimit(concurrency: number): Limit {
+    let active = 0
+    const queue: Array<() => void> = []
+
+    const next = () => {
+        active--
+        queue.shift()?.()
+    }
+
+    return <T>(task: () => Promise<T>) =>
+        new Promise<T>((resolve, reject) => {
+            const run = () => {
+                active++
+                task().then(resolve, reject).finally(next)
+            }
+
+            if (active < concurrency) {
+                run()
+            } else {
+                queue.push(run)
+            }
+        })
+}
 const FONT_DISPLAY_VALUES = new Set([
     'auto',
     'block',
@@ -552,10 +581,18 @@ function createDownloadedFamily(
     }
 }
 
+interface DownloadedFile {
+    originalUrl: string
+    localPath: string
+    fileName: string
+    existed: boolean
+}
+
 async function downloadFamily(
     resolved: ResolvedFamily,
     fontsDir: string,
     log: (message: string) => void,
+    limit: Limit,
 ): Promise<string> {
     let cssContent: string
     try {
@@ -565,7 +602,7 @@ async function downloadFamily(
             display: resolved.display,
             weightRange: resolved.weightRange,
         })
-        cssContent = await fetchGoogleFontCSS(url)
+        cssContent = await limit(() => fetchGoogleFontCSS(url))
     } catch (error) {
         throw createLoggedError(
             log,
@@ -576,44 +613,46 @@ async function downloadFamily(
 
     const filteredCSS = filterCSSBySubsets(cssContent, resolved.subsets)
     const fontFiles = extractFontFileUrls(filteredCSS)
-    const downloadedFiles: Array<{
-        originalUrl: string
-        localPath: string
-        fileName: string
-        existed: boolean
-    }> = []
 
-    for (const fileInfo of fontFiles) {
-        try {
-            const buffer = await downloadFontFile(fileInfo.url)
-            const hash = contentHash(buffer)
-            const extension =
-                path.extname(new URL(fileInfo.url).pathname) || '.woff2'
-            const fileName = `${resolved.slug}-${fileInfo.subset}-${hash}${extension}`
-            const localPath = path.join(fontsDir, fileName)
-            const existed = fs.existsSync(localPath)
+    const settled = await Promise.allSettled(
+        fontFiles.map((fileInfo) =>
+            limit(async (): Promise<DownloadedFile> => {
+                const buffer = await downloadFontFile(fileInfo.url)
+                const hash = contentHash(buffer)
+                const extension =
+                    path.extname(new URL(fileInfo.url).pathname) || '.woff2'
+                const fileName = `${resolved.slug}-${fileInfo.subset}-${hash}${extension}`
+                const localPath = path.join(fontsDir, fileName)
+                const existed = fs.existsSync(localPath)
 
-            if (!existed) {
-                writeFileAtomic(localPath, buffer)
-            }
-            downloadedFiles.push({
-                originalUrl: fileInfo.url,
-                localPath,
-                fileName,
-                existed,
-            })
-        } catch (error) {
-            cleanupDownloadedFiles(
-                downloadedFiles
-                    .filter((file) => !file.existed)
-                    .map((file) => file.localPath),
-            )
-            throw createLoggedError(
-                log,
-                `Failed to download font file for ${resolved.familyName} (${fileInfo.subset || 'unknown subset'}): ${fileInfo.url} - ${errorMessage(error)}`,
-                error,
-            )
-        }
+                if (!existed) {
+                    writeFileAtomic(localPath, buffer)
+                }
+
+                return { originalUrl: fileInfo.url, localPath, fileName, existed }
+            }),
+        ),
+    )
+
+    const downloadedFiles = settled.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : [],
+    )
+    const failedIndex = settled.findIndex((result) => result.status === 'rejected')
+
+    if (failedIndex !== -1) {
+        // Waiting for every download first means nothing is written after this cleanup.
+        cleanupDownloadedFiles(
+            downloadedFiles
+                .filter((file) => !file.existed)
+                .map((file) => file.localPath),
+        )
+        const fileInfo = fontFiles[failedIndex]
+        const error = (settled[failedIndex] as PromiseRejectedResult).reason
+        throw createLoggedError(
+            log,
+            `Failed to download font file for ${resolved.familyName} (${fileInfo.subset || 'unknown subset'}): ${fileInfo.url} - ${errorMessage(error)}`,
+            error,
+        )
     }
 
     let rewrittenCSS = filteredCSS
@@ -645,10 +684,11 @@ export async function processAllFonts(
     const families = Object.entries(options.fonts) as Array<
         [string, RuntimeFontFamilyOptions | undefined]
     >
-    const results: DownloadedFamily[] = []
     const usedEntries = new Set<string>()
+    const limit = createLimit(MAX_CONCURRENT_REQUESTS)
 
-    for (const [familyName, familyOptions] of families) {
+    // Families download in parallel; the shared limit keeps the number of open requests down.
+    const results = await Promise.all(families.map(async ([familyName, familyOptions]) => {
         const family = familyName as GoogleFontFamily
         const resolved = resolveFamily(
             family,
@@ -690,13 +730,13 @@ export async function processAllFonts(
         }
 
         if (css === undefined) {
-            css = await downloadFamily(resolved, fontsDir, log)
+            css = await downloadFamily(resolved, fontsDir, log, limit)
             writeFileAtomic(cssFile, css)
         }
 
         manifest.entries[entryKey] = { slug: resolved.slug, lastUsed: Date.now() }
-        results.push(createDownloadedFamily(resolved, css))
-    }
+        return createDownloadedFamily(resolved, css)
+    }))
 
     // Other Vite processes may have added entries since this one read the manifest.
     const latest = readCacheManifest(manifestFile)
