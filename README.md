@@ -15,7 +15,7 @@ pnpm add -D vite-plugin-google-fonts
 # or: npm i -D vite-plugin-google-fonts / yarn add -D vite-plugin-google-fonts
 ```
 
-Requires Node.js `^20.19.0 || >=22.12.0` and Vite 7 or 8.
+Requires Node.js 22.12 or later and Vite 7 or 8.
 
 ## Usage
 

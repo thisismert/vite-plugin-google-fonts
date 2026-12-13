@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -56,7 +57,7 @@ function writeIfChanged(filePath: string, content: string): void {
     }
 
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
+    const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`
     fs.writeFileSync(temporaryPath, content)
     try {
         fs.renameSync(temporaryPath, filePath)
