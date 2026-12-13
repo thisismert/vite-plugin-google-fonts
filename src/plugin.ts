@@ -96,6 +96,19 @@ function hasHtmlEntry(config: ResolvedConfig): boolean {
     return inputs.some((entry) => typeof entry === 'string' && entry.endsWith('.html'))
 }
 
+function isSvelteKitProject(root: string): boolean {
+    if (fs.existsSync(path.join(root, 'index.html'))) {
+        return false
+    }
+
+    try {
+        resolveFromPlugin.resolve('@sveltejs/kit/package.json', { paths: [root] })
+        return true
+    } catch {
+        return false
+    }
+}
+
 function hasStaticFontFamily(fonts: GoogleFontsPluginOptions['fonts']): boolean {
     return Object.keys(fonts).some((family) => {
         const metadata = googleFontCatalog[family as GoogleFontFamily]
@@ -267,6 +280,13 @@ export default function googleFonts(
             }
         },
 
+    }
+
+    const htmlPlugin: Plugin = {
+        name: 'google-fonts:preload-html',
+        // SvelteKit has no index.html and warns about any plugin with this hook; it uses the preload module instead.
+        apply: (userConfig) => !isSvelteKitProject(path.resolve(userConfig.root ?? process.cwd())),
+
         transformIndexHtml: {
             // Runs after Vite has built the assets, so the tags can use their final file names.
             order: 'post',
@@ -280,5 +300,5 @@ export default function googleFonts(
         },
     }
 
-    return [plugin]
+    return [plugin, htmlPlugin]
 }
