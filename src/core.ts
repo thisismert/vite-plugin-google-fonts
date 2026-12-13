@@ -116,12 +116,7 @@ function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
 }
 
-function createLoggedError(
-    log: (message: string) => void,
-    message: string,
-    cause: unknown,
-): Error {
-    log(message)
+function createError(message: string, cause: unknown): Error {
     return new Error(message, { cause })
 }
 
@@ -564,6 +559,31 @@ function safeReadDir(dir: string): string[] {
     }
 }
 
+/** The most recently used cached configuration of a family whose files are all still there. */
+function findCachedConfiguration(
+    manifest: CacheManifest,
+    slug: string,
+    familiesDir: string,
+    fontsDir: string,
+): { key: string; css: string } | undefined {
+    const candidates = Object.entries(manifest.entries)
+        .filter(([, entry]) => entry.slug === slug)
+        .sort((a, b) => b[1].lastUsed - a[1].lastUsed)
+
+    for (const [key] of candidates) {
+        try {
+            const css = fs.readFileSync(path.join(familiesDir, `${key}.css`), 'utf8')
+            if (hasAllCachedFiles(fontsDir, extractReferencedLocalFiles(css))) {
+                return { key, css }
+            }
+        } catch {
+            // Try the next one.
+        }
+    }
+
+    return undefined
+}
+
 function createDownloadedFamily(
     resolved: ResolvedFamily,
     css: string,
@@ -591,7 +611,6 @@ interface DownloadedFile {
 async function downloadFamily(
     resolved: ResolvedFamily,
     fontsDir: string,
-    log: (message: string) => void,
     limit: Limit,
 ): Promise<string> {
     let cssContent: string
@@ -604,8 +623,7 @@ async function downloadFamily(
         })
         cssContent = await limit(() => fetchGoogleFontCSS(url))
     } catch (error) {
-        throw createLoggedError(
-            log,
+        throw createError(
             `Failed to fetch CSS for ${resolved.familyName}: ${errorMessage(error)}`,
             error,
         )
@@ -648,8 +666,7 @@ async function downloadFamily(
         )
         const fileInfo = fontFiles[failedIndex]
         const error = (settled[failedIndex] as PromiseRejectedResult).reason
-        throw createLoggedError(
-            log,
+        throw createError(
             `Failed to download font file for ${resolved.familyName} (${fileInfo.subset || 'unknown subset'}): ${fileInfo.url} - ${errorMessage(error)}`,
             error,
         )
@@ -670,7 +687,11 @@ export async function processAllFonts(
     options: GoogleFontsPluginOptions,
     cacheDir: string,
     log: (message: string) => void,
-    context: { usedStaticWeights?: readonly string[] } = {},
+    context: {
+        usedStaticWeights?: readonly string[]
+        /** Defaults to `log`. */
+        warn?: (message: string) => void
+    } = {},
 ): Promise<DownloadedFamily[]> {
     const fontsDir = path.join(cacheDir, FONTS_DIR_NAME)
     const familiesDir = path.join(cacheDir, FAMILIES_DIR_NAME)
@@ -730,7 +751,27 @@ export async function processAllFonts(
         }
 
         if (css === undefined) {
-            css = await downloadFamily(resolved, fontsDir, log, limit)
+            try {
+                css = await downloadFamily(resolved, fontsDir, limit)
+            } catch (error) {
+                const fallback = findCachedConfiguration(
+                    manifest,
+                    resolved.slug,
+                    familiesDir,
+                    fontsDir,
+                )
+                if (!fallback) {
+                    log(errorMessage(error))
+                    throw error
+                }
+
+                // Not stored under this configuration's key, so the next start with a connection downloads it.
+                usedEntries.add(fallback.key)
+                ;(context.warn ?? log)(
+                    `${errorMessage(error)}\nUsing ${resolved.familyName} from an earlier configuration in the cache instead; its weights, styles or subsets may differ.`,
+                )
+                return createDownloadedFamily(resolved, fallback.css)
+            }
             writeFileAtomic(cssFile, css)
         }
 

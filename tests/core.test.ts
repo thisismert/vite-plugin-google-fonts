@@ -515,3 +515,49 @@ describe('parallel downloads', () => {
         expect(log).toHaveBeenCalledWith(expect.stringContaining('Failed to download font file for Inter'))
     })
 })
+
+describe('offline fallback', () => {
+    it('uses another cached configuration of a family when downloading fails', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
+            '/* latin */\n@font-face { src: url(https://example.com/agdasima.woff2); }',
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockResolvedValue(Buffer.from('font'))
+        const options: GoogleFontsPluginOptions = { fonts: { Agdasima: {} } }
+
+        // A dev start caches every weight; the build then asks for detected weights while offline.
+        const online = await processAllFonts(options, root, vi.fn())
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockRejectedValue(new Error('getaddrinfo ENOTFOUND fonts.googleapis.com'))
+        const log = vi.fn()
+        const warn = vi.fn()
+
+        const offline = await processAllFonts(options, root, log, {
+            usedStaticWeights: ['700'],
+            warn,
+        })
+
+        expect(offline[0].css).toBe(online[0].css)
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('ENOTFOUND'))
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('Using Agdasima from an earlier configuration'))
+        expect(log).not.toHaveBeenCalled()
+
+        // The fallback isn't saved as the new configuration, so going online again downloads it.
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
+            '/* latin */\n@font-face { src: url(https://example.com/agdasima-700.woff2); }',
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockResolvedValue(Buffer.from('font 700'))
+        await processAllFonts(options, root, vi.fn(), { usedStaticWeights: ['700'] })
+        expect(fetchApi.fetchGoogleFontCSS).toHaveBeenLastCalledWith(
+            expect.stringContaining(encodeURIComponent('Agdasima:wght@700')),
+        )
+    })
+
+    it('still fails for a family that was never cached', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockRejectedValue(new Error('offline'))
+        const log = vi.fn()
+
+        await expect(processAllFonts({ fonts: { Inter: {} } }, root, log)).rejects.toThrow(
+            'Failed to fetch CSS for Inter: offline',
+        )
+        expect(log).toHaveBeenCalledWith('Failed to fetch CSS for Inter: offline')
+    })
+})
