@@ -80,7 +80,18 @@ export type FontMap<TOptimize extends boolean = false> = Partial<{
     [K in GoogleFontFamily]: FontFamilyOptions<K, TOptimize>
 }>
 
-export type GoogleFontsPluginOptions =
+interface SharedPluginOptions {
+    /**
+     * Also write the generated stylesheet to this path, relative to the Vite root,
+     * and import that file instead of `vite-plugin-google-fonts/fonts.css`.
+     * Useful for editor tooling such as Tailwind CSS IntelliSense, which cannot
+     * see the stylesheet in `node_modules/.cache`. The file can be committed or gitignored.
+     * @example 'src/fonts.css'
+     */
+    output?: string
+}
+
+export type GoogleFontsPluginOptions = SharedPluginOptions & (
     | {
         /**
          * During build, limit static downloads to weights found in the project.
@@ -96,3 +107,4 @@ export type GoogleFontsPluginOptions =
         optimizeWeights: false
         fonts: FontMap<false>
     }
+)

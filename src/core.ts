@@ -13,11 +13,12 @@ import {
     extractFontFileUrls,
     fetchGoogleFontCSS,
 } from './fetch.js'
+import { FONTS_DIR_NAME } from './paths.js'
 
-const CACHE_PATH = '.cache'
-const FONT_PATH = 'fonts'
-
-const CACHE_VERSION = 1
+const FAMILIES_DIR_NAME = 'families'
+const CACHE_VERSION = 2
+const KEPT_ENTRIES_PER_FAMILY = 3
+const UNREFERENCED_FILE_GRACE_MS = 10 * 60 * 1000
 const FONT_DISPLAY_VALUES = new Set([
     'auto',
     'block',
@@ -236,6 +237,13 @@ export function validateGoogleFontsOptions(
     }
 
     if (
+        options.output !== undefined &&
+        (typeof options.output !== 'string' || !/\.css$/i.test(options.output.trim()))
+    ) {
+        throw new Error('"output" must be a path to a .css file.')
+    }
+
+    if (
         !options.fonts ||
         typeof options.fonts !== 'object' ||
         Array.isArray(options.fonts)
@@ -359,45 +367,120 @@ function hasAllCachedFiles(fontsDir: string, files: readonly string[]): boolean 
     return files.every((file) => fs.existsSync(path.join(fontsDir, file)))
 }
 
-function pruneFamilyCacheFiles(
-    fontsDir: string,
-    familyFiles: readonly string[],
-    keepFiles: readonly string[],
-): void {
-    const keep = new Set(keepFiles)
+interface CacheEntry {
+    slug: string
+    lastUsed: number
+}
 
-    for (const entry of new Set(familyFiles)) {
-        if (keep.has(entry)) {
+interface CacheManifest {
+    version: number
+    entries: Record<string, CacheEntry>
+}
+
+function readCacheManifest(filePath: string): CacheManifest {
+    const empty: CacheManifest = { version: CACHE_VERSION, entries: {} }
+
+    try {
+        const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+        if (
+            !value ||
+            typeof value !== 'object' ||
+            (value as CacheManifest).version !== CACHE_VERSION ||
+            typeof (value as CacheManifest).entries !== 'object'
+        ) {
+            return empty
+        }
+
+        const entries = Object.fromEntries(
+            Object.entries((value as CacheManifest).entries).filter(
+                (entry): entry is [string, CacheEntry] =>
+                    typeof entry[1]?.slug === 'string' &&
+                    typeof entry[1]?.lastUsed === 'number',
+            ),
+        )
+
+        return { version: CACHE_VERSION, entries }
+    } catch {
+        return empty
+    }
+}
+
+function writeFileAtomic(filePath: string, content: string | Buffer): void {
+    const temporaryPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`
+    fs.writeFileSync(temporaryPath, content)
+    try {
+        fs.renameSync(temporaryPath, filePath)
+    } catch (error) {
+        fs.rmSync(temporaryPath, { force: true })
+        throw error
+    }
+}
+
+/**
+ * Keeps the newest few configurations of each family, so switching between
+ * `vite dev` (all weights) and `vite build` (detected weights) or back to an
+ * earlier configuration stays offline, and removes font files nothing uses.
+ */
+function pruneCache(
+    manifest: CacheManifest,
+    familiesDir: string,
+    fontsDir: string,
+    usedEntries: ReadonlySet<string>,
+): void {
+    const bySlug = new Map<string, Array<[string, CacheEntry]>>()
+    for (const entry of Object.entries(manifest.entries)) {
+        const list = bySlug.get(entry[1].slug) ?? []
+        list.push(entry)
+        bySlug.set(entry[1].slug, list)
+    }
+
+    for (const list of bySlug.values()) {
+        list.sort((a, b) => b[1].lastUsed - a[1].lastUsed)
+        for (const [key] of list.slice(KEPT_ENTRIES_PER_FAMILY)) {
+            if (usedEntries.has(key)) {
+                continue
+            }
+
+            delete manifest.entries[key]
+            fs.rmSync(path.join(familiesDir, `${key}.css`), { force: true })
+        }
+    }
+
+    const referenced = new Set<string>()
+    for (const key of Object.keys(manifest.entries)) {
+        try {
+            const css = fs.readFileSync(path.join(familiesDir, `${key}.css`), 'utf8')
+            for (const file of extractReferencedLocalFiles(css)) {
+                referenced.add(file)
+            }
+        } catch {
+            delete manifest.entries[key]
+        }
+    }
+
+    // Files another Vite process is still writing are not in the manifest yet, so only old files are removed.
+    const cutoff = Date.now() - UNREFERENCED_FILE_GRACE_MS
+    for (const file of safeReadDir(fontsDir)) {
+        if (referenced.has(file)) {
             continue
         }
 
+        const filePath = path.join(fontsDir, file)
         try {
-            fs.unlinkSync(path.join(fontsDir, entry))
+            if (fs.statSync(filePath).mtimeMs < cutoff) {
+                fs.rmSync(filePath, { force: true })
+            }
         } catch {
-            // Stale cache cleanup is best effort.
+            // Cleanup is best effort.
         }
     }
 }
 
-function readCacheManifest(filePath: string): Record<string, string> {
-    if (!fs.existsSync(filePath)) {
-        return {}
-    }
-
+function safeReadDir(dir: string): string[] {
     try {
-        const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
-            return {}
-        }
-
-        return Object.fromEntries(
-            Object.entries(value).filter(
-                (entry): entry is [string, string] =>
-                    typeof entry[1] === 'string',
-            ),
-        )
+        return fs.readdirSync(dir)
     } catch {
-        return {}
+        return []
     }
 }
 
@@ -414,17 +497,93 @@ function createDownloadedFamily(
     }
 }
 
+async function downloadFamily(
+    resolved: ResolvedFamily,
+    fontsDir: string,
+    log: (message: string) => void,
+): Promise<string> {
+    let cssContent: string
+    try {
+        const url = buildGoogleFontsUrl(resolved.familyName, {
+            weights: resolved.weights,
+            styles: resolved.styles,
+            display: resolved.display,
+            weightRange: resolved.weightRange,
+        })
+        cssContent = await fetchGoogleFontCSS(url)
+    } catch (error) {
+        throw createLoggedError(
+            log,
+            `Failed to fetch CSS for ${resolved.familyName}: ${errorMessage(error)}`,
+            error,
+        )
+    }
+
+    const filteredCSS = filterCSSBySubsets(cssContent, resolved.subsets)
+    const fontFiles = extractFontFileUrls(filteredCSS)
+    const downloadedFiles: Array<{
+        originalUrl: string
+        localPath: string
+        fileName: string
+        existed: boolean
+    }> = []
+
+    for (const fileInfo of fontFiles) {
+        try {
+            const buffer = await downloadFontFile(fileInfo.url)
+            const hash = contentHash(buffer)
+            const extension =
+                path.extname(new URL(fileInfo.url).pathname) || '.woff2'
+            const fileName = `${resolved.slug}-${fileInfo.subset}-${hash}${extension}`
+            const localPath = path.join(fontsDir, fileName)
+            const existed = fs.existsSync(localPath)
+
+            if (!existed) {
+                writeFileAtomic(localPath, buffer)
+            }
+            downloadedFiles.push({
+                originalUrl: fileInfo.url,
+                localPath,
+                fileName,
+                existed,
+            })
+        } catch (error) {
+            cleanupDownloadedFiles(
+                downloadedFiles
+                    .filter((file) => !file.existed)
+                    .map((file) => file.localPath),
+            )
+            throw createLoggedError(
+                log,
+                `Failed to download font file for ${resolved.familyName} (${fileInfo.subset || 'unknown subset'}): ${fileInfo.url} - ${errorMessage(error)}`,
+                error,
+            )
+        }
+    }
+
+    let rewrittenCSS = filteredCSS
+    for (const file of downloadedFiles) {
+        rewrittenCSS = rewrittenCSS.replaceAll(
+            file.originalUrl,
+            `__FONT_PATH__${file.fileName}`,
+        )
+    }
+
+    return rewrittenCSS
+}
+
 export async function processAllFonts(
     options: GoogleFontsPluginOptions,
-    packageRoot: string,
+    cacheDir: string,
     log: (message: string) => void,
     context: { usedStaticWeights?: readonly string[] } = {},
 ): Promise<DownloadedFamily[]> {
-    const cacheRoot = path.join(packageRoot, CACHE_PATH)
-    const fontsDir = path.join(cacheRoot, FONT_PATH)
-    const manifestFile = path.join(cacheRoot, 'meta.json')
+    const fontsDir = path.join(cacheDir, FONTS_DIR_NAME)
+    const familiesDir = path.join(cacheDir, FAMILIES_DIR_NAME)
+    const manifestFile = path.join(cacheDir, 'meta.json')
 
     fs.mkdirSync(fontsDir, { recursive: true })
+    fs.mkdirSync(familiesDir, { recursive: true })
 
     const manifest = readCacheManifest(manifestFile)
     const optimizeWeights = options.optimizeWeights !== false
@@ -432,6 +591,7 @@ export async function processAllFonts(
         [string, RuntimeFontFamilyOptions | undefined]
     >
     const results: DownloadedFamily[] = []
+    const usedEntries = new Set<string>()
 
     for (const [familyName, familyOptions] of families) {
         const family = familyName as GoogleFontFamily
@@ -450,99 +610,38 @@ export async function processAllFonts(
                 }),
             )
             .digest('hex')
-        const cssFile = path.join(cacheRoot, `${resolved.slug}.css`)
-        const cachedHash = manifest[resolved.slug]
+            .slice(0, 12)
+        const entryKey = `${resolved.slug}-${configHash}`
+        const cssFile = path.join(familiesDir, `${entryKey}.css`)
+        usedEntries.add(entryKey)
 
-        if (cachedHash === configHash && fs.existsSync(cssFile)) {
-            const css = fs.readFileSync(cssFile, 'utf8')
-            const files = extractReferencedLocalFiles(css)
+        let css: string | undefined
+        if (fs.existsSync(cssFile)) {
+            const cached = fs.readFileSync(cssFile, 'utf8')
 
-            if (hasAllCachedFiles(fontsDir, files)) {
-                results.push(createDownloadedFamily(resolved, css))
-                continue
-            }
-
-            log(
-                `${resolved.familyName}: cached font files are missing; rebuilding the cache`,
-            )
-        }
-
-        const previousFiles = fs.existsSync(cssFile)
-            ? extractReferencedLocalFiles(fs.readFileSync(cssFile, 'utf8'))
-            : []
-
-        let cssContent: string
-        try {
-            const url = buildGoogleFontsUrl(resolved.familyName, {
-                weights: resolved.weights,
-                styles: resolved.styles,
-                display: resolved.display,
-                weightRange: resolved.weightRange,
-            })
-            cssContent = await fetchGoogleFontCSS(url)
-        } catch (error) {
-            throw createLoggedError(
-                log,
-                `Failed to fetch CSS for ${resolved.familyName}: ${errorMessage(error)}`,
-                error,
-            )
-        }
-
-        const filteredCSS = filterCSSBySubsets(cssContent, resolved.subsets)
-        const fontFiles = extractFontFileUrls(filteredCSS)
-        const downloadedFiles: Array<{
-            originalUrl: string
-            localPath: string
-            fileName: string
-        }> = []
-
-        for (const fileInfo of fontFiles) {
-            try {
-                const buffer = await downloadFontFile(fileInfo.url)
-                const hash = contentHash(buffer)
-                const extension =
-                    path.extname(new URL(fileInfo.url).pathname) || '.woff2'
-                const fileName = `${resolved.slug}-${fileInfo.subset}-${hash}${extension}`
-                const localPath = path.join(fontsDir, fileName)
-
-                fs.writeFileSync(localPath, buffer)
-                downloadedFiles.push({
-                    originalUrl: fileInfo.url,
-                    localPath,
-                    fileName,
-                })
-            } catch (error) {
-                cleanupDownloadedFiles(
-                    downloadedFiles.map((file) => file.localPath),
-                )
-                throw createLoggedError(
-                    log,
-                    `Failed to download font file for ${resolved.familyName} (${fileInfo.subset || 'unknown subset'}): ${fileInfo.url} - ${errorMessage(error)}`,
-                    error,
+            if (hasAllCachedFiles(fontsDir, extractReferencedLocalFiles(cached))) {
+                css = cached
+            } else {
+                log(
+                    `${resolved.familyName}: cached font files are missing; downloading them again`,
                 )
             }
         }
 
-        let rewrittenCSS = filteredCSS
-        for (const file of downloadedFiles) {
-            rewrittenCSS = rewrittenCSS.replaceAll(
-                file.originalUrl,
-                `__FONT_PATH__${file.fileName}`,
-            )
+        if (css === undefined) {
+            css = await downloadFamily(resolved, fontsDir, log)
+            writeFileAtomic(cssFile, css)
         }
 
-        fs.writeFileSync(cssFile, rewrittenCSS)
-
-        const referencedFiles = extractReferencedLocalFiles(rewrittenCSS)
-        manifest[resolved.slug] = configHash
-        pruneFamilyCacheFiles(fontsDir, previousFiles, referencedFiles)
-
-        results.push(
-            createDownloadedFamily(resolved, rewrittenCSS),
-        )
+        manifest.entries[entryKey] = { slug: resolved.slug, lastUsed: Date.now() }
+        results.push(createDownloadedFamily(resolved, css))
     }
 
-    fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`)
+    // Other Vite processes may have added entries since this one read the manifest.
+    const latest = readCacheManifest(manifestFile)
+    manifest.entries = { ...latest.entries, ...manifest.entries }
+    pruneCache(manifest, familiesDir, fontsDir, usedEntries)
+    writeFileAtomic(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`)
     return results
 }
 

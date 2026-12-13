@@ -155,7 +155,7 @@ describe('processAllFonts', () => {
 
         const log = vi.fn()
         const first = await processAllFonts(staticOptions, root, log)
-        const fontsDir = path.join(root, '.cache', 'fonts')
+        const fontsDir = path.join(root, 'fonts')
         const cachedFiles = fs.readdirSync(fontsDir)
         const expectedHash = crypto
             .createHash('sha256')
@@ -171,9 +171,14 @@ describe('processAllFonts', () => {
         expect(cachedFiles).toEqual([
             `agdasima-latin-${expectedHash}.woff2`,
         ])
-        expect(JSON.parse(fs.readFileSync(path.join(root, '.cache/meta.json'), 'utf8'))).toMatchObject({
-            agdasima: expect.any(String),
-        })
+        const manifest = JSON.parse(fs.readFileSync(path.join(root, 'meta.json'), 'utf8'))
+        expect(manifest.version).toBe(2)
+        expect(Object.keys(manifest.entries)).toEqual([
+            expect.stringMatching(/^agdasima-[a-f0-9]{12}$/),
+        ])
+        expect(Object.values(manifest.entries)).toEqual([
+            { slug: 'agdasima', lastUsed: expect.any(Number) },
+        ])
         expect(fetchApi.fetchGoogleFontCSS).toHaveBeenCalledWith(
             expect.stringContaining('family=Agdasima%3Awght%40400'),
         )
@@ -250,9 +255,52 @@ describe('processAllFonts', () => {
 
         expect(fetchApi.fetchGoogleFontCSS).toHaveBeenCalledTimes(1)
         expect(fetchApi.downloadFontFile).toHaveBeenCalledTimes(1)
-        expect(fs.readdirSync(path.join(root, '.cache', 'fonts'))).toEqual([
+        expect(fs.readdirSync(path.join(root, 'fonts'))).toEqual([
             expect.stringMatching(/^inter-latin-[a-f0-9]+\.woff2$/),
             expect.stringMatching(/^inter-tight-latin-[a-f0-9]+\.woff2$/),
         ])
+    })
+
+    it('keeps the dev and build configurations cached side by side', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockImplementation(async (url) =>
+            `/* latin */\n@font-face { src: url(https://example.com/${encodeURIComponent(url)}.woff2); }`,
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockImplementation(async (url) =>
+            Buffer.from(url),
+        )
+        const options: GoogleFontsPluginOptions = { fonts: { Agdasima: {} } }
+
+        // Dev requests every weight, build only the detected ones.
+        await processAllFonts(options, root, vi.fn())
+        await processAllFonts(options, root, vi.fn(), { usedStaticWeights: ['700'] })
+        vi.clearAllMocks()
+
+        await processAllFonts(options, root, vi.fn())
+        await processAllFonts(options, root, vi.fn(), { usedStaticWeights: ['700'] })
+
+        expect(fetchApi.fetchGoogleFontCSS).not.toHaveBeenCalled()
+        expect(fetchApi.downloadFontFile).not.toHaveBeenCalled()
+        expect(fs.readdirSync(path.join(root, 'families'))).toHaveLength(2)
+    })
+
+    it('keeps only the newest configurations of a family', async () => {
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockImplementation(async (url) =>
+            `/* latin */\n@font-face { src: url(https://example.com/${encodeURIComponent(url)}.woff2); }`,
+        )
+        vi.mocked(fetchApi.downloadFontFile).mockImplementation(async (url) =>
+            Buffer.from(url),
+        )
+
+        for (const display of ['auto', 'block', 'swap', 'fallback', 'optional'] as const) {
+            await processAllFonts(
+                { fonts: { Inter: { display } } },
+                root,
+                vi.fn(),
+            )
+        }
+
+        expect(fs.readdirSync(path.join(root, 'families'))).toHaveLength(3)
+        // Font files of dropped configurations are kept for a grace period, in case another process is using them.
+        expect(fs.readdirSync(path.join(root, 'fonts'))).toHaveLength(5)
     })
 })
