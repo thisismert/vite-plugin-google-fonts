@@ -23,7 +23,7 @@ describe('createPreloadTags', () => {
                     type: 'font/woff2',
                     crossorigin: '',
                 },
-                injectTo: 'head-prepend',
+                injectTo: 'head',
             },
         ])
     })

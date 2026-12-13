@@ -79,16 +79,21 @@ function writeIfChanged(filePath: string, content: string): void {
 }
 
 function hasHtmlEntry(config: ResolvedConfig): boolean {
-    const input = config.build.rollupOptions?.input
-    const inputs = typeof input === 'string'
-        ? [input]
-        : Array.isArray(input)
-            ? input
-            : Object.values(input ?? {})
+    if (fs.existsSync(path.join(config.root, 'index.html'))) {
+        return true
+    }
 
-    return inputs.length > 0
-        ? inputs.some((entry) => entry.endsWith('.html'))
-        : fs.existsSync(path.join(config.root, 'index.html'))
+    // Other plugins (Cloudflare's, for one) add non-HTML inputs for their own environments, so any HTML input counts.
+    const inputs = [config.build, config.environments?.client?.build].flatMap((build) => {
+        const input = (build as { rollupOptions?: { input?: unknown } } | undefined)?.rollupOptions?.input
+        return typeof input === 'string'
+            ? [input]
+            : Array.isArray(input)
+                ? input
+                : Object.values(input ?? {})
+    })
+
+    return inputs.some((entry) => typeof entry === 'string' && entry.endsWith('.html'))
 }
 
 function hasStaticFontFamily(fonts: GoogleFontsPluginOptions['fonts']): boolean {
