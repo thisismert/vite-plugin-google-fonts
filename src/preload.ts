@@ -26,7 +26,7 @@ function preloadTag(href: string, filePath: string): HtmlTagDescriptor {
             type: fontType(filePath),
             crossorigin: '',
         },
-        injectTo: 'head-prepend',
+        injectTo: 'head',
     }
 }
 
