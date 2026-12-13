@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['20.19', '22', '24']
+        node: ['22', '24']
         vite: ['7', '8']
 
     steps:
@@ -44,7 +44,5 @@ jobs:
       - name: Test
         run: pnpm run test
 
-      # tsdown loads its TypeScript config natively from Node 22.6 on. The package itself still runs on Node 20.19.
       - name: Build
-        if: matrix.node != '20.19'
         run: pnpm run build

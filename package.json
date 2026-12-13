@@ -36,7 +36,7 @@
     "generate:catalog": "node scripts/generate-font-catalog.mjs"
   },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=22.12.0"
   },
   "repository": {
     "type": "git",
@@ -52,7 +52,7 @@
     "vite": "^7.0.0 || ^8.0.0"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
+    "@types/node": "^22.20.8",
     "oxlint": "^1.97.0",
     "tsdown": "^0.23.10",
     "typescript": "^7.0.2",

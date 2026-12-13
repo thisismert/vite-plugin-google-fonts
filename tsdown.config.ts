@@ -6,7 +6,7 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: false,
-  target: 'node20.19',
+  target: 'node22.12',
   deps: {
     neverBundle: ['vite'],
   },
