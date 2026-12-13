@@ -162,7 +162,7 @@ export default function googleFonts(
             options,
             cacheDir,
             logInfo,
-            { usedStaticWeights },
+            { usedStaticWeights, warn: logWarning },
         )
 
         preloadFiles = downloadedFamilies

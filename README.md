@@ -248,6 +248,8 @@ node_modules/.cache/google-fonts/
 
 `vite-plugin-google-fonts/fonts.css` is an alias for that `fonts.css`, so each project (each app in a monorepo, too) gets its own copy. The cache is safe to delete; it is rebuilt on the next start. Fonts are downloaded only when a configuration isn't cached yet, so later starts work offline.
 
+If Google Fonts can't be reached for a configuration that isn't cached yet (say, you changed `subsets` on a plane), the plugin uses the most recent cached configuration of that family instead and prints a warning. The next start with a connection downloads the right files. A family that was never downloaded still fails the build.
+
 During `vite dev`, the plugin warns if nothing imports the stylesheet.
 
 ## License
