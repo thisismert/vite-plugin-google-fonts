@@ -70,6 +70,15 @@ export type FontFamilyOptions<
      * @default true
      */
     adjustFallback?: boolean
+
+    /**
+     * Preload this family's upright font files, so they start downloading before
+     * the stylesheet is parsed. Use it for the one or two fonts visible above the fold.
+     * Injected into index.html automatically; frameworks without one can render
+     * the links from `vite-plugin-google-fonts/preload`.
+     * @default false
+     */
+    preload?: boolean
 } &
     ([TOptimize] extends [false]
         ? {

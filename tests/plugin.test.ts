@@ -47,7 +47,8 @@ function createConfig(
         root,
         command,
         logger,
-        build: { outDir: 'dist' },
+        base: '/',
+        build: { outDir: 'dist', rollupOptions: {} },
     } as unknown as ResolvedConfig
 }
 
@@ -224,4 +225,41 @@ describe('googleFontsPlugin', () => {
             { timestamp: true },
         )
     })
+
+    it('serves the preload module and warns without an index.html', async () => {
+        const logger = { info: vi.fn(), warn: vi.fn() }
+        fs.mkdirSync(path.join(root, 'src'), { recursive: true })
+        fs.writeFileSync(path.join(root, 'src', 'app.css'), '@import "vite-plugin-google-fonts/fonts.css";')
+        vi.mocked(fetchApi.fetchGoogleFontCSS).mockResolvedValue(
+            '/* latin */\n@font-face { font-style: normal; src: url(https://example.com/inter.woff2); }',
+        )
+        const plugin = googleFontsPlugin({
+            fonts: { Inter: { preload: true }, Roboto: {} },
+        })[0]
+        resolveConfig(plugin, createConfig('serve', logger))
+
+        await runBuildStart(plugin)
+
+        const resolveId = getHookFunction(plugin.resolveId) as (id: string) => string | undefined
+        const load = getHookFunction(plugin.load) as (id: string) => string | undefined
+        const id = resolveId('vite-plugin-google-fonts/preload') as string
+        const code = load(id) as string
+
+        expect(id).toBe('\0vite-plugin-google-fonts/preload')
+        expect(code.match(/^import /gm)).toHaveLength(1)
+        expect(code).toContain('/node_modules/.cache/google-fonts/fonts/inter-latin-')
+        expect(logger.warn).toHaveBeenCalledWith(
+            expect.stringContaining('"preload" is set, but this project has no index.html'),
+            { timestamp: true },
+        )
+
+        // Once the project imports the module, there's nothing to warn about.
+        logger.warn.mockClear()
+        fs.writeFileSync(path.join(root, 'src', 'head.ts'), "import { preloadLinks } from 'vite-plugin-google-fonts/preload'\n")
+        const second = googleFontsPlugin({ fonts: { Inter: { preload: true } } })[0]
+        resolveConfig(second, createConfig('serve', logger))
+        await runBuildStart(second)
+        expect(logger.warn).not.toHaveBeenCalled()
+    })
 })
+

@@ -41,6 +41,7 @@ interface RuntimeFontFamilyOptions {
     display?: string
     fallback?: string
     adjustFallback?: boolean
+    preload?: boolean
 }
 
 interface FontMetadata {
@@ -65,6 +66,7 @@ interface ResolvedFamily {
     fallback: string
     category: string
     adjustFallback: boolean
+    preload: boolean
 }
 
 export interface DownloadedFamily {
@@ -77,6 +79,7 @@ export interface DownloadedFamily {
     fallback: string
     category: string
     adjustFallback: boolean
+    preload: boolean
 }
 
 function errorMessage(error: unknown): string {
@@ -173,6 +176,12 @@ function validateFamilyOptions(
     ) {
         throw new Error(
             `Font family "${family}" expects "adjustFallback" to be a boolean.`,
+        )
+    }
+
+    if (config.preload !== undefined && typeof config.preload !== 'boolean') {
+        throw new Error(
+            `Font family "${family}" expects "preload" to be a boolean.`,
         )
     }
 
@@ -367,6 +376,7 @@ function resolveFamily(
             (CATEGORY_FALLBACKS[metadata.category] ?? 'sans-serif'),
         category: metadata.category,
         adjustFallback: config.adjustFallback !== false,
+        preload: config.preload === true,
     }
 }
 
@@ -516,6 +526,7 @@ function createDownloadedFamily(
         fallback: resolved.fallback,
         category: resolved.category,
         adjustFallback: resolved.adjustFallback,
+        preload: resolved.preload,
     }
 }
 
@@ -626,9 +637,15 @@ export async function processAllFonts(
         const configHash = crypto
             .createHash('sha256')
             .update(
+                // Only what changes the downloaded files; options such as preload don't need a new download.
                 JSON.stringify({
                     cacheVersion: CACHE_VERSION,
-                    resolved,
+                    family: resolved.familyName,
+                    weights: resolved.weights,
+                    weightRange: resolved.weightRange,
+                    styles: resolved.styles,
+                    subsets: resolved.subsets,
+                    display: resolved.display,
                 }),
             )
             .digest('hex')
@@ -739,4 +756,19 @@ export function generateFontCSS(
     }
 
     return `${sections.join('\n\n')}\n`
+}
+
+/**
+ * The cached font files worth preloading for a family: those of its upright
+ * faces (or every face, for italic-only families), in every requested subset and weight.
+ */
+export function getPreloadFiles(family: DownloadedFamily): string[] {
+    const faces = [...family.css.matchAll(/@font-face\s*\{[^}]*\}/g)].map((match) => ({
+        italic: /font-style:\s*italic/.test(match[0]),
+        files: extractReferencedLocalFiles(match[0]),
+    }))
+    const upright = faces.filter((face) => !face.italic)
+    const selected = upright.length > 0 ? upright : faces
+
+    return [...new Set(selected.flatMap((face) => face.files))]
 }

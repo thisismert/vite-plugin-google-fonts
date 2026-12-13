@@ -297,3 +297,23 @@ export function detectUsedStaticWeights(
 
     return [...found].sort((a, b) => Number(a) - Number(b))
 }
+
+/** Whether any source file mentions `text`, such as a module specifier. */
+export function hasSourceReference(
+    root: string,
+    text: string,
+    options?: { ignoredPaths?: string[] },
+): boolean {
+    const files: string[] = []
+    const ignoredPaths = new Set((options?.ignoredPaths ?? []).map((value) => path.resolve(value)))
+
+    collectCandidateFiles(root, files, ignoredPaths)
+
+    return files.some((file) => {
+        try {
+            return fs.readFileSync(file, 'utf-8').includes(text)
+        } catch {
+            return false
+        }
+    })
+}

@@ -10,10 +10,21 @@ import type {
 } from './types.js'
 import {
     generateFontCSS,
+    getPreloadFiles,
     processAllFonts,
     validateGoogleFontsOptions,
 } from './core.js'
-import { detectUsedStaticWeights, hasStylesheetImport } from './weights.js'
+import {
+    detectUsedStaticWeights,
+    hasSourceReference,
+    hasStylesheetImport,
+} from './weights.js'
+import {
+    PRELOAD_IMPORT,
+    RESOLVED_PRELOAD_ID,
+    createPreloadModule,
+    createPreloadTags,
+} from './preload.js'
 import {
     FONTS_DIR_NAME,
     STYLESHEET_FILE_NAME,
@@ -67,6 +78,19 @@ function writeIfChanged(filePath: string, content: string): void {
     }
 }
 
+function hasHtmlEntry(config: ResolvedConfig): boolean {
+    const input = config.build.rollupOptions?.input
+    const inputs = typeof input === 'string'
+        ? [input]
+        : Array.isArray(input)
+            ? input
+            : Object.values(input ?? {})
+
+    return inputs.length > 0
+        ? inputs.some((entry) => entry.endsWith('.html'))
+        : fs.existsSync(path.join(config.root, 'index.html'))
+}
+
 function hasStaticFontFamily(fonts: GoogleFontsPluginOptions['fonts']): boolean {
     return Object.keys(fonts).some((family) => {
         const metadata = googleFontCatalog[family as GoogleFontFamily]
@@ -85,6 +109,8 @@ export default function googleFonts(
     let outputPath: string | undefined
     let tailwindV4 = false
     let hasShownImportNotice = false
+    let hasShownPreloadNotice = false
+    let preloadFiles: string[] = []
 
     const logInfo = (message: string) => {
         config.logger.info(`[google-fonts] ${message}`, { timestamp: true })
@@ -120,6 +146,11 @@ export default function googleFonts(
             logInfo,
             { usedStaticWeights },
         )
+
+        preloadFiles = downloadedFamilies
+            .filter((family) => family.preload)
+            .flatMap((family) => getPreloadFiles(family))
+            .map((file) => path.join(fontsDir, file))
 
         writeIfChanged(
             stylesheetPath,
@@ -161,10 +192,23 @@ export default function googleFonts(
                 `The generated stylesheet is not imported. Add @import "${importPath}"; to your CSS entry file.`,
             )
         }
+
+        if (
+            preloadFiles.length > 0 &&
+            !hasShownPreloadNotice &&
+            !hasHtmlEntry(config) &&
+            !hasSourceReference(root, PRELOAD_IMPORT, { ignoredPaths })
+        ) {
+            hasShownPreloadNotice = true
+            logWarning(
+                `"preload" is set, but this project has no index.html to add the links to. Render them in your document head from "${PRELOAD_IMPORT}"; see the README for examples.`,
+            )
+        }
     }
 
     const plugin: Plugin = {
         name: 'google-fonts',
+        enforce: 'pre',
 
         config(userConfig) {
             const root = path.resolve(userConfig.root ?? process.cwd())
@@ -174,6 +218,9 @@ export default function googleFonts(
             // Tailwind resolves CSS imports with Vite's resolver, which applies aliases, then reads the file itself,
             // so the import has to point at a real file rather than a virtual module.
             return {
+                // The preload module is served by this plugin, so it must not be prebundled or left to Node.
+                optimizeDeps: { exclude: ['vite-plugin-google-fonts'] },
+                ssr: { noExternal: ['vite-plugin-google-fonts'] },
                 resolve: {
                     alias: [
                         {
@@ -201,6 +248,30 @@ export default function googleFonts(
         async buildStart() {
             logInfo('Loading fonts...')
             await generate()
+        },
+
+        resolveId(id) {
+            if (id === PRELOAD_IMPORT) {
+                return RESOLVED_PRELOAD_ID
+            }
+        },
+
+        load(id) {
+            if (id === RESOLVED_PRELOAD_ID) {
+                return createPreloadModule(preloadFiles)
+            }
+        },
+
+        transformIndexHtml: {
+            // Runs after Vite has built the assets, so the tags can use their final file names.
+            order: 'post',
+            handler(_html, context) {
+                if (preloadFiles.length === 0) {
+                    return
+                }
+
+                return createPreloadTags(preloadFiles, config.root, config.base, context)
+            },
         },
     }
 
