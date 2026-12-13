@@ -261,5 +261,21 @@ describe('googleFontsPlugin', () => {
         await runBuildStart(second)
         expect(logger.warn).not.toHaveBeenCalled()
     })
+
+    it('leaves out the index.html hook in SvelteKit projects', () => {
+        const [, htmlPlugin] = googleFontsPlugin({ fonts: { Inter: {} } })
+        const apply = htmlPlugin.apply as (config: { root: string }) => boolean
+
+        expect(apply({ root })).toBe(true)
+
+        const kitPath = path.join(root, 'node_modules', '@sveltejs', 'kit')
+        fs.mkdirSync(kitPath, { recursive: true })
+        fs.writeFileSync(path.join(kitPath, 'package.json'), '{"name":"@sveltejs/kit"}')
+        expect(apply({ root })).toBe(false)
+
+        // Svelte apps with their own index.html still get the links.
+        fs.writeFileSync(path.join(root, 'index.html'), '<html></html>')
+        expect(apply({ root })).toBe(true)
+    })
 })
 
